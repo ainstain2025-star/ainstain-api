@@ -2,7 +2,7 @@
 // 2026-11-28: creato. Funzione Node.js standard (non Edge), come edit-image.js.
 // Servizio NON ufficiale: se non risponde, il sito torna da solo alle voci del browser.
 // Prova di funzionamento: apri https://ainstain-api.vercel.app/api/tts?test=1
-export const config = { maxDuration: 30 };
+export const config = { maxDuration: 60 };
 
 import { EdgeTTS } from 'edge-tts-universal';
 
@@ -30,7 +30,10 @@ async function synth(text, persona) {
   for (const voice of VOICES[persona] || VOICES.n) {
     try {
       const t = TONE[persona] || TONE.n;
-      const r = await new EdgeTTS(text, voice, { rate: t.rate, pitch: t.pitch }).synthesize();
+      const r = await Promise.race([
+        new EdgeTTS(text, voice, { rate: t.rate, pitch: t.pitch }).synthesize(),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 8s verso il servizio vocale')), 8000)),
+      ]);
       const buf = Buffer.from(await r.audio.arrayBuffer());
       if (buf.length > 800) return { buf, voice };
       lastErr = new Error('audio vuoto');
@@ -48,11 +51,11 @@ export default async function handler(req, res) {
   // GET ?test=1 → diagnosi rapida (non restituisce audio)
   if (req.method === 'GET') {
     const out = {};
-    for (const p of ['f', 'm', 'n']) {
+    await Promise.all(['f', 'm', 'n'].map(async (p) => {
       const t0 = Date.now();
       try { const r = await synth('Ciao, sono una prova della voce.', p); out[p] = { ok: true, voice: r.voice, bytes: r.buf.length, ms: Date.now() - t0 }; }
-      catch (e) { out[p] = { ok: false, errore: String(e.message || e).slice(0, 160) }; }
-    }
+      catch (e) { out[p] = { ok: false, errore: String(e && e.message || e).slice(0, 200), ms: Date.now() - t0 }; }
+    }));
     res.status(200).json(out); return;
   }
   if (req.method !== 'POST') { res.status(405).send('Method not allowed'); return; }
