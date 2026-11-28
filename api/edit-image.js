@@ -7,7 +7,7 @@
 export const config = { maxDuration: 60 };
 
 import { jwtVerify } from 'jose';
-import { editImageWithFallback } from './lib/imageGen.js';
+import { editImageWithFallback, classifyImageError } from './lib/imageGen.js';
 
 const EDIT_DAILY_LIMIT = Number(process.env.EDIT_DAILY_LIMIT || 10); // modifiche al giorno per IP
 
@@ -98,9 +98,18 @@ export default async function handler(req, res) {
     res.status(200).json({ url: result.url, provider: result.provider });
   } catch (err) {
     console.log('[edit-image] fallito:', String(err.message || err));
+    const detail = String(err.message || err);
+    const parts = detail.split(' | ').map(classifyImageError);
+    // quota = tutti i motori configurati hanno risposto "limite/crediti esauriti"
+    const code = parts.length && parts.every((c) => c === 'quota') ? 'quota' : (parts.includes('busy') ? 'busy' : 'other');
+    const msgs = {
+      quota: 'La quota gratuita di oggi per la modifica delle immagini è esaurita (si azzera alle 01:00 ora italiana). Riprova più tardi.',
+      busy: 'Il motore di modifica è sovraccarico: riprova tra poco.',
+    };
     res.status(502).json({
-      error: 'Modifica immagine fallita. I servizi di editing potrebbero essere temporaneamente sovraccarichi o la quota gratuita giornaliera esaurita.',
-      detail: String(err.message || err),
+      error: msgs[code] || 'Modifica immagine fallita. Riprova, oppure prova con un\'istruzione più semplice.',
+      code,
+      detail,
     });
   }
 }

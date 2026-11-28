@@ -313,6 +313,11 @@ export async function editImageWithFallback(imageDataUrl, instruction, opts = {}
   const mimeType = match[1];
   const imageBuffer = Buffer.from(match[2], 'base64');
 
+  // 2026-11-28: frase di conservazione (buona pratica per i modelli di editing): cambia solo ciò che è chiesto
+  if (opts.preserve !== false && !/unchanged|invariat/i.test(instruction)) {
+    instruction = String(instruction).trim().replace(/[.\s]+$/, '') + '. Change only what is asked; keep the same people, faces, pose, composition, lighting and background unchanged.';
+  }
+
   const engines = {
     cf: {
       ok: !!(opts.cfToken && opts.cfAccount),
@@ -324,20 +329,18 @@ export async function editImageWithFallback(imageDataUrl, instruction, opts = {}
         if (opts.imageMid) {
           try {
             const u = await editWithCloudflare(opts.imageMid, instruction, { ...base, maxSide: 1024 });
-            engines.cf.label = 'Cloudflare (FLUX.2 klein, input grande)';
             return u;
           } catch (e) {
             console.log('[imageGen] Cloudflare con input grande fallito, riprovo con input piccolo:', String(e.message || e).slice(0, 200));
           }
         }
         const u = await editWithCloudflare(opts.imageSmall, instruction, { ...base, maxSide: 768 });
-        engines.cf.label = 'Cloudflare (FLUX.2 klein, input piccolo)';
         return u;
       },
     },
     hf: {
       ok: !!opts.hfKey,
-      label: 'Hugging Face (FLUX.2 klein)',
+      label: 'Hugging Face (FLUX.2 klein 9B)',
       run: () => editWithHuggingFace(imageBuffer, mimeType, instruction, opts.hfKey),
     },
   };
@@ -358,14 +361,40 @@ export async function editImageWithFallback(imageDataUrl, instruction, opts = {}
   throw new Error(errors.join(' | '));
 }
 
+// 2026-11-28: classifica un errore di un motore: 'quota' (limite/crediti esauriti: inutile riprovare subito),
+// 'busy' (sovraccarico o timeout: riprovare tra poco), 'config' (motore non configurato), 'other'.
+export function classifyImageError(msg) {
+  const m = String(msg || '');
+  if (/non configurato|manca|mancano|not configured/i.test(m)) return 'config';
+  if (/\b(429|402)\b|quota|neurons|daily free allocation|credit|4006|rate.?limit|too many/i.test(m)) return 'quota';
+  if (/timeout|abort|\b(500|502|503|504)\b|overload|capacity|busy/i.test(m)) return 'busy';
+  return 'other';
+}
+
 /**
  * Genera un'immagine con retry + fallback automatico tra provider.
+ * opts.only = 'cf' | 'pollinations' | 'hf': usa SOLO quel motore (modalità affiancate: ogni motore è chiesto a parte).
  * @returns {Promise<{url: string, provider: string}>}
  */
 export async function generateImageWithFallback(prompt, opts = {}) {
   const augmentedPrompt = applyNicheStyleHints(prompt);
   const pollinationsUrl = buildPollinationsUrl(augmentedPrompt, opts);
   const errors = [];
+
+  if (opts.only === 'cf') {
+    if (!(opts.cf && opts.cf.token && opts.cf.account)) throw new Error('Cloudflare non configurato.');
+    const dataUrl = await generateWithCloudflare(augmentedPrompt, opts.cf, opts);
+    return { url: dataUrl, provider: 'Cloudflare (FLUX.2 klein)' };
+  }
+  if (opts.only === 'hf') {
+    if (!opts.hfKey) throw new Error('Hugging Face non configurato.');
+    const dataUrl = await generateWithHuggingFace(augmentedPrompt, opts.hfKey);
+    return { url: dataUrl, provider: 'Hugging Face (FLUX.1 schnell)' };
+  }
+  if (opts.only === 'pollinations') {
+    await verifyImageUrlWithRetry(pollinationsUrl, 1, 25000, 0);
+    return { url: pollinationsUrl, provider: 'Pollinations (FLUX)' };
+  }
 
   // Ordine configurabile: IMAGE_PRIMARY=cf mette Cloudflare per primo (nessun marchio sull'immagine,
   // fino a 1920 px); di default resta Pollinations per non consumare la quota giornaliera Cloudflare.
@@ -381,7 +410,7 @@ export async function generateImageWithFallback(prompt, opts = {}) {
   try {
     await verifyImageUrlWithRetry(pollinationsUrl, 2, 14000, 4000);
     console.log('[imageGen] Pollinations OK');
-    return { url: pollinationsUrl, provider: 'Pollinations' };
+    return { url: pollinationsUrl, provider: 'Pollinations (FLUX)' };
   } catch (e) { errors.push('Pollinations: ' + e.message); console.log('[imageGen] Pollinations fallito:', e.message); }
 
   // 2) Cloudflare FLUX.2 klein (gratuito, già configurato per la modifica immagini)
@@ -398,7 +427,7 @@ export async function generateImageWithFallback(prompt, opts = {}) {
     try {
       const dataUrl = await generateWithHuggingFace(augmentedPrompt, opts.hfKey);
       console.log('[imageGen] Hugging Face OK');
-      return { url: dataUrl, provider: 'Hugging Face (backup)' };
+      return { url: dataUrl, provider: 'Hugging Face (FLUX.1 schnell)' };
     } catch (e) { errors.push('Hugging Face: ' + e.message); console.log('[imageGen] Hugging Face fallito:', e.message); }
   }
   throw new Error('Tutti i motori immagine hanno fallito. ' + errors.join(' | '));
