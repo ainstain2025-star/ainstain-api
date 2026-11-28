@@ -2825,7 +2825,7 @@ async function handlerCore(req) {
           // davvero lato server, con un secondo provider di riserva
           // (Hugging Face) se configurato e se Pollinations non risponde.
           try {
-            const result = await generateImageWithFallback(imgPrompt + ', high quality, detailed, artistic', { hfKey });
+            const result = await generateImageWithFallback(imgPrompt + ', high quality, detailed, artistic', { hfKey, cf: { token: process.env.CLOUDFLARE_API_TOKEN, account: process.env.CLOUDFLARE_ACCOUNT_ID } });
             send({ type: 'agent_image', url: result.url, prompt: imgPrompt, provider: result.provider });
           } catch (imgErr) {
             send({ type: 'error', message: '⚠️ Non sono riuscito a generare l\'immagine: i provider disponibili (Pollinations' + (hfKey ? ' e Hugging Face' : '') + ') non hanno risposto. Riprova tra qualche istante.', overloaded: true });

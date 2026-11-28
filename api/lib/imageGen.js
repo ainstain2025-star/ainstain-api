@@ -86,7 +86,7 @@ async function verifyImageUrlOnce(url, timeoutMs) {
 // l'altro — dato che i fallimenti osservati sono intermittenti (non sempre
 // lo stesso errore sulla stessa identica richiesta), un secondo tentativo
 // ha buone probabilità di funzionare quando il primo fallisce.
-async function verifyImageUrlWithRetry(url, attempts = 2, timeoutMs = 12000) {
+async function verifyImageUrlWithRetry(url, attempts = 2, timeoutMs = 12000, pauseMs = 1000) {
   let lastErr;
   for (let i = 0; i < attempts; i++) {
     try {
@@ -95,7 +95,7 @@ async function verifyImageUrlWithRetry(url, attempts = 2, timeoutMs = 12000) {
     } catch (e) {
       lastErr = e;
       console.log('[imageGen] Pollinations tentativo', i + 1, 'di', attempts, 'fallito:', e.message);
-      if (i < attempts - 1) await new Promise(r => setTimeout(r, 1000));
+      if (i < attempts - 1) await new Promise(r => setTimeout(r, pauseMs));
     }
   }
   throw lastErr;
@@ -263,6 +263,36 @@ async function editWithCloudflare(smallDataUrl, instruction, cf) {
   return 'data:' + mime + ';base64,' + img;
 }
 
+
+// ── NUOVO 2026-11-28: generazione da testo con Cloudflare (FLUX.2 klein 4B) ──
+// Terzo motore per la generazione: stesso account e stessa chiave già usati per
+// la modifica di immagini (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID). Serve
+// quando Pollinations rifiuta le richieste ravvicinate (limite di velocità) e
+// Hugging Face non risponde. Dimensioni: multipli di 16 tra 256 e 1920.
+async function generateWithCloudflare(prompt, cf, size) {
+  if (!cf || !cf.token || !cf.account) throw new Error('Cloudflare non configurato.');
+  const r16 = (v) => Math.min(1920, Math.max(256, Math.round((Number(v) || 1024) / 16) * 16));
+  const form = new FormData();
+  form.append('prompt', String(prompt).slice(0, 2000));
+  form.append('width', String(r16(size && size.width)));
+  form.append('height', String(r16(size && size.height)));
+  const url = 'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(cf.account) +
+              '/ai/run/@cf/black-forest-labs/flux-2-klein-4b';
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 25000);
+  let res;
+  try { res = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + cf.token }, body: form, signal: controller.signal }); }
+  finally { clearTimeout(t); }
+  const ct = res.headers.get('content-type') || '';
+  if (!res.ok) { let d = ''; try { d = (await res.text()).slice(0, 300); } catch {} throw new Error('Cloudflare HTTP ' + res.status + ' ' + d); }
+  if (ct.startsWith('image/')) { const b = Buffer.from(await res.arrayBuffer()); return 'data:' + ct.split(';')[0] + ';base64,' + b.toString('base64'); }
+  const j = await res.json().catch(() => null);
+  const img = j && j.result && (typeof j.result === 'string' ? j.result : j.result.image);
+  if (!j || j.success === false || !img) throw new Error('Cloudflare: risposta senza immagine ' + JSON.stringify(j && j.errors || j).slice(0, 200));
+  const mime = img.startsWith('/9j/') ? 'image/jpeg' : img.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
+  return 'data:' + mime + ';base64,' + img;
+}
+
 /**
  * Modifica un'immagine esistente in base a un'istruzione testuale
  * (image-to-image). Pollinations non è usabile (genera solo da testo).
@@ -335,27 +365,41 @@ export async function editImageWithFallback(imageDataUrl, instruction, opts = {}
 export async function generateImageWithFallback(prompt, opts = {}) {
   const augmentedPrompt = applyNicheStyleHints(prompt);
   const pollinationsUrl = buildPollinationsUrl(augmentedPrompt, opts);
+  const errors = [];
 
+  // Ordine configurabile: IMAGE_PRIMARY=cf mette Cloudflare per primo (nessun marchio sull'immagine,
+  // fino a 1920 px); di default resta Pollinations per non consumare la quota giornaliera Cloudflare.
+  if (String(process.env.IMAGE_PRIMARY || '').toLowerCase() === 'cf' && opts.cf && opts.cf.token && opts.cf.account) {
+    try {
+      const dataUrl = await generateWithCloudflare(augmentedPrompt, opts.cf, opts);
+      console.log('[imageGen] Cloudflare (primario) OK');
+      return { url: dataUrl, provider: 'Cloudflare (FLUX.2 klein)' };
+    } catch (e) { errors.push('Cloudflare: ' + e.message); console.log('[imageGen] Cloudflare primario fallito:', e.message); }
+  }
+
+  // 1) Pollinations: due tentativi con pausa di 4 s (il limite di velocità è per IP e si libera in pochi secondi)
   try {
-    await verifyImageUrlWithRetry(pollinationsUrl, 2);
+    await verifyImageUrlWithRetry(pollinationsUrl, 2, 14000, 4000);
     console.log('[imageGen] Pollinations OK');
     return { url: pollinationsUrl, provider: 'Pollinations' };
-  } catch (errPollinations) {
-    console.log('[imageGen] Pollinations fallito dopo i retry:', errPollinations.message, '| hfKey presente:', !!opts.hfKey);
-    if (opts.hfKey) {
-      try {
-        const dataUrl = await generateWithHuggingFace(augmentedPrompt, opts.hfKey);
-        console.log('[imageGen] Hugging Face OK');
-        return { url: dataUrl, provider: 'Hugging Face (backup)' };
-      } catch (errHf) {
-        console.log('[imageGen] Hugging Face fallito:', errHf.message);
-        throw new Error(
-          'Entrambi i provider immagine hanno fallito. Pollinations: ' + errPollinations.message +
-          ' | Hugging Face: ' + errHf.message
-        );
-      }
-    }
-    // Nessun fallback configurato: propaga l'errore originale di Pollinations.
-    throw errPollinations;
+  } catch (e) { errors.push('Pollinations: ' + e.message); console.log('[imageGen] Pollinations fallito:', e.message); }
+
+  // 2) Cloudflare FLUX.2 klein (gratuito, già configurato per la modifica immagini)
+  if (opts.cf && opts.cf.token && opts.cf.account && !errors.some((x) => x.startsWith('Cloudflare'))) {
+    try {
+      const dataUrl = await generateWithCloudflare(augmentedPrompt, opts.cf, opts);
+      console.log('[imageGen] Cloudflare OK');
+      return { url: dataUrl, provider: 'Cloudflare (FLUX.2 klein)' };
+    } catch (e) { errors.push('Cloudflare: ' + e.message); console.log('[imageGen] Cloudflare fallito:', e.message); }
   }
+
+  // 3) Hugging Face come ultima riserva
+  if (opts.hfKey) {
+    try {
+      const dataUrl = await generateWithHuggingFace(augmentedPrompt, opts.hfKey);
+      console.log('[imageGen] Hugging Face OK');
+      return { url: dataUrl, provider: 'Hugging Face (backup)' };
+    } catch (e) { errors.push('Hugging Face: ' + e.message); console.log('[imageGen] Hugging Face fallito:', e.message); }
+  }
+  throw new Error('Tutti i motori immagine hanno fallito. ' + errors.join(' | '));
 }

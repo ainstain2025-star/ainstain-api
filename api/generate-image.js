@@ -49,13 +49,14 @@ export default async function handler(req, res) {
   console.log('[generate-image] runtime: nodejs | hfKey presente:', !!hfKey, '| prompt:', prompt.slice(0, 60));
 
   try {
-    const result = await generateImageWithFallback(prompt, { width, height, seed, hfKey });
+    const cf = { token: process.env.CLOUDFLARE_API_TOKEN, account: process.env.CLOUDFLARE_ACCOUNT_ID };
+    const result = await generateImageWithFallback(prompt, { width, height, seed, hfKey, cf });
     console.log('[generate-image] successo, provider:', result.provider);
     res.status(200).json({ url: result.url, provider: result.provider });
   } catch (err) {
     console.log('[generate-image] fallito:', String(err.message || err));
     res.status(502).json({
-      error: 'Generazione immagine fallita su tutti i provider disponibili' + (hfKey ? ' (Pollinations e Hugging Face)' : ' (solo Pollinations configurato)') + '.',
+      error: 'Generazione immagine fallita su tutti i provider disponibili' + '' + '.',
       detail: String(err.message || err),
     });
   }
