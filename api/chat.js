@@ -5,6 +5,7 @@ import { freeDailyLimiter, abuseLimiter, getClientIp } from './lib/rateLimit.js'
 import { generateImageWithFallback } from './lib/imageGen.js';
 import { loadConfig, prettyName } from './lib/modelConfig.js';
 import { logRequest, redisPipeline } from './lib/reqlog.js';
+import { sportsContext } from './lib/sports.js';
 
 // ── Provider chain ────────────────────────────────────────────────────
 // NOTA su OpenRouter (fallback): il catalogo dei modelli gratuiti cambia
@@ -848,6 +849,8 @@ async function weatherContext(query) {
   } catch (e) { console.log('[web] Open-Meteo fallito: ' + e.message); return ''; }
 }
 async function tavilySearch(query, apiKey) {
+  // 2026-11-29 (4.343, 1.325): classifiche e risultati di calcio da fonte dedicata (ESPN), senza passare dalla ricerca web che dava pagine vecchie.
+  { const sp = await sportsContext(query); if (sp) { console.log('[web] dati sportivi ESPN <- "' + String(query).slice(0, 60) + '"'); return sp; } }
   const keyed = apiKey && apiKey !== 'KEYLESS';
   const chain = [];
   if (keyed) chain.push(['Tavily', () => searchTavily(query, apiKey)]);
