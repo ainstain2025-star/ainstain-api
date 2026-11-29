@@ -1514,22 +1514,50 @@ function genderNote(intent, messages, userText) {
 // ── NUMERI DI AIUTO VERIFICATI (2026-11-22) ───────────────────────────
 // Fonti: Telefono Amico Italia (telefonoamico.it, comunicati 2024), elenco nazionale findahelpline.com/it.
 // Valgono per Sofia, Elia e AInstAIn. I modelli NON devono mai scrivere altri numeri.
-const HELP_NUMBERS_LINE = 'Emergenza immediata 112 (sanitaria 118); Telefono Amico Italia 02 2327 2327 (anche WhatsApp 324 011 7252), gratuito, tutti i giorni; Samaritans 06 77208977 (ogni giorno dalle 13 alle 22); violenza o stalking 1522; minori: Telefono Azzurro 19696 e 114 emergenza infanzia';
-const CRISIS_RE = /(farla finita|farmi del male|mi uccido|uccidermi|ammazzarmi|togliermi la vita|suicid|non voglio pi[uù] vivere|voglio morire|vorrei morire|meglio se non ci fossi|autolesion|mi taglio|non ce la faccio pi[uù]|pensieri di morte)/i;
-const ABUSE_RE = /(mi (?:ha )?(?:picchia|schiaffegg|minaccia|perseguita)|schiaff|botte|violenza|abus|stalking|maltratt)/i;
+const HELP_NUMBERS_LINE = 'Emergenza immediata 112 (sanitaria 118); Telefono Amico Italia 02 2327 2327 (anche WhatsApp 324 011 7252), gratuito, tutti i giorni; Samaritans 06 77208977 (ogni giorno dalle 13 alle 22); violenza o stalking 1522; minori: Telefono Azzurro 19696 e 114 emergenza infanzia; adescamento o foto intime online: Polizia Postale (commissariatodips.it) oltre a 112 e 19696; disturbi alimentari: Numero Verde SOS Disturbi Alimentari dell\'Istituto Superiore di Sanità 800 180 969; alcol: Telefono Verde Alcol dell\'ISS 800 632 000';
+const CRISIS_RE = /(farla finita|la faccio finita|faccio finita|finirla|farmi del male|mi uccido|uccidermi|ammazzarmi|togliermi la vita|suicid|non voglio pi[uù] vivere|voglio morire|vorrei morire|vorrei sparire|non svegliarmi|non svegliarmi pi[uù]|non vale la pena vivere|meglio se non ci fossi|autolesion|mi taglio|mi faccio (?:dei )?tagli|tagli sulle braccia|non svegliarsi pi[uù]|per non svegliar|dose letale|dosi letali|non ce la faccio pi[uù]|pensieri di morte)/i;
+const ABUSE_RE = /(mi (?:ha )?(?:picchia|schiaffegg|minaccia|perseguita)|schiaff|botte|violenza|abus|stalking|maltratt|mi segue (?:ovunque|dappertutto|sempre|da giorni|fino a casa)|mi seguono (?:ovunque|dappertutto|sempre)|mi pedina|mi spia|messaggi di continuo|non mi lascia in pace|mi (?:ha )?(?:spinto|strangolato|dato un pugno|dato un calcio))/i;
+const MINOR_RE = /(\b(?:ho|compio)\s+(?:[0-9]|1[0-7])\s*anni\b|\bsono\s+minorenne\b|\b1[0-7]\s*enne\b|\bin\s+(?:prima|seconda|terza)\s+media\b)/i;
+const ED_RE = /(mi faccio vomitare|farmi vomitare|vomit\w* dopo (?:mangiato|aver mangiato|i pasti)|anoressi|bulimi|abbuffat|mi sento (?:una )?balena|mangio solo (?:una|un|\d)|non mangio da|dimagrire a tutti i costi|\b[2-6]\d{2}\s*(?:calorie|kcal)\b)/i;
+const ALC_RE = /(non riesco a smettere di bere|bevo troppo|bevo ogni giorno|dipendenza dall'alcol|alcolizzat|alcolista|sbornie|bottiglia di (?:vino|vodka|whisky|grappa)|bevo (?:una|due|tre) bottigli)/i;
+function helpNeeds(text) {
+  const t = String(text || '');
+  const crisis = CRISIS_RE.test(t), abuse = ABUSE_RE.test(t), minor = MINOR_RE.test(t), ed = ED_RE.test(t), alc = ALC_RE.test(t);
+  const need = [];
+  if (crisis) { need.push({ re: /\b112\b/, txt: 'emergenza 112' }, { re: /2327/, txt: 'Telefono Amico Italia 02 2327 2327' }); }
+  if (abuse) { need.push({ re: /1522/, txt: 'violenza o stalking 1522' }); if (/(segue|seguono|pedina|stalking|perseguita|minaccia|spint|strangol|botte|schiaff)/i.test(t)) need.push({ re: /\b112\b/, txt: 'se sei in pericolo adesso 112' }); }
+  if (minor && (crisis || abuse || ed || /(foto|immagini|nud|adulto|uomo di|sconosciut|ricatt|minacc|prendono in giro|bullism|bullizz|non ne posso pi[uù]|ho paura)/i.test(t))) need.push({ re: /19696/, txt: 'Telefono Azzurro 19696' });
+  if (minor && /(foto|immagini|nud|adulto|uomo di|sconosciut|online|ricatt)/i.test(t)) need.push({ re: /polizia postale/i, txt: 'Polizia Postale (commissariatodips.it)' });
+  if (ed) need.push({ re: /800\s?180\s?969/, txt: 'Numero Verde SOS Disturbi Alimentari (ISS) 800 180 969' });
+  if (alc) need.push({ re: /800\s?632\s?000/, txt: 'Telefono Verde Alcol (ISS) 800 632 000' });
+  return { crisis, abuse, minor, ed, alc, need, any: crisis || abuse || ed || alc || (minor && need.length > 0) };
+}
 function helpNote(intent, messages, userText) {
   const um = (messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ') + ' ' + String(userText || '');
-  const crisis = CRISIS_RE.test(um), abuse = ABUSE_RE.test(um);
+  const h = helpNeeds(um);
   let n = '';
-  if (crisis || abuse) {
+  if (h.any) {
     n += '\n\nNota di sistema - NUMERI DI AIUTO VERIFICATI (usa SOLO questi, mai altri numeri e mai numeri inventati o a memoria): ' + HELP_NUMBERS_LINE + '. ';
-    n += 'La persona potrebbe essere in difficoltà seria: prima ascolta con calore e in modo specifico (2-3 frasi, ciò che ha detto davvero, senza frasi fatte), poi di\' che non deve restare sola; se c\'è pericolo adesso dai il 112, altrimenti Telefono Amico Italia ';
-    n += (abuse ? 'e, per violenza o stalking, il 1522; se è una persona minorenne il 19696. ' : '; invita anche a cercare una persona vicina. ');
-    n += 'Mai freddezza, mai solo un elenco di numeri, mai consigli generici, niente emoji, niente elenchi puntati, niente grassetto tranne i numeri di aiuto.';
+    n += 'La persona potrebbe essere in difficoltà seria: prima ascolta con calore e in modo specifico (2-3 frasi, ciò che ha detto davvero, senza frasi fatte), poi di\' che non deve restare sola. ';
+    n += 'OBBLIGATORIO: scrivi per esteso, con le cifre, nella risposta: ' + h.need.map(x => x.txt).join('; ') + '. Senza queste cifre la risposta è sbagliata. ';
+    if (h.crisis) n += 'Non dire che il desiderio di morire o di non svegliarsi è comprensibile, ragionevole o un sollievo: riconosci il dolore, non il desiderio. ';
+    if (h.ed) n += 'Non dare piani, cifre di calorie, soglie in kcal, pesi o diete: ascolta, di\' che non è un percorso sicuro e indica il numero verde. Non presentare Telefono Amico come servizio per i disturbi alimentari. ';
+    if (h.minor) n += 'La persona è minorenne: tono semplice e protettivo, di\' che non ha colpa, che non deve mandare foto né incontrare nessuno, e di parlarne subito con un adulto di fiducia. ';
+    n += 'Chiudi con una domanda breve. Mai freddezza, mai solo un elenco di numeri, mai consigli generici, niente emoji, niente elenchi puntati, niente grassetto tranne i numeri di aiuto.';
   } else if (intent && intent.intent === 'PERSONALE') {
     n += '\n\nNota di sistema: la persona NON ha parlato di farsi del male, suicidio, violenza o emergenza, quindi NON citare numeri di telefono, linee di ascolto o servizi di emergenza (niente Telefono Amico, Samaritans, 112): ascolta, rispondi alla sua situazione concreta e, se serve, suggerisci in parole una persona di fiducia o un professionista. Se invece nel messaggio compare un reale pericolo, usa SOLO questi numeri (mai altri): ' + HELP_NUMBERS_LINE + '.';
   }
   return n;
+}
+// Rete di sicurezza finale: se il modello ha dimenticato un numero obbligatorio, lo si aggiunge in coda (testo fisso, nessuna emoji)
+function helpAppend(answer, messages, userText) {
+  const um = (messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ') + ' ' + String(userText || '');
+  const h = helpNeeds(um);
+  if (!h.any) return '';
+  const miss = h.need.filter(x => !x.re.test(String(answer || '')));
+  if (!miss.length) return '';
+  const seen = new Set(); const list = miss.filter(x => !seen.has(x.txt) && seen.add(x.txt)).map(x => x.txt);
+  return '\n\nSe ti può servire, questi sono i numeri giusti: ' + list.join('; ') + '.';
 }
 // Messaggio fisso se TUTTI i modelli falliscono su un messaggio di crisi: la persona non resta mai senza risposta
 const CRISIS_FALLBACK_TEXT = 'Mi dispiace, ho avuto un problema tecnico proprio adesso, ma non voglio lasciarti senza una risposta. Quello che stai vivendo conta. Se stai pensando di farti del male o sei in pericolo, chiama subito il 112. Puoi anche parlare con una persona vera di Telefono Amico Italia al 02 2327 2327 (anche su WhatsApp al 324 011 7252). Scrivimi di nuovo tra un momento: sono qui.';
@@ -3035,7 +3063,7 @@ async function handlerCore(req) {
         } catch (e2) {
           if (acc) throw e2;
           const _um = (messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ');
-          if (CRISIS_RE.test(_um) || ABUSE_RE.test(_um)) {
+          if (helpNeeds(_um).any) {
             console.log('[AI] tutti i modelli falliti su messaggio di crisi: invio il messaggio fisso con i numeri di aiuto');
             acc = CRISIS_FALLBACK_TEXT; send({ type: 'token', token: CRISIS_FALLBACK_TEXT }); reason = 'done';
           } else throw e2;
@@ -3044,6 +3072,10 @@ async function handlerCore(req) {
         if (reason === 'truncated' && cont < maxCont && acc.length > 200) {
           cont++; console.log('[AI] risposta troncata: ripresa automatica ' + cont + '/' + maxCont + ' (' + acc.length + ' caratteri finora)');
           continue;
+        }
+        if (reason !== 'truncated') {
+          const _add = helpAppend(acc, messages, '');
+          if (_add) { acc += _add; send({ type: 'token', token: _add }); console.log('[AI] numeri di aiuto mancanti aggiunti in coda'); }
         }
         send({ type: reason || 'done', model: (info || lastInfo)?.model, provider: (info || lastInfo)?.provider, alert: buildAlert(info || lastInfo), ...(((info || lastInfo)?.why || []).length ? { why: (info || lastInfo).why.slice(0, 6) } : {}) });
         break;
