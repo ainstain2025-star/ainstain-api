@@ -1559,6 +1559,7 @@ function helpAppend(answer, messages, userText) {
   const seen = new Set(); const list = miss.filter(x => !seen.has(x.txt) && seen.add(x.txt)).map(x => x.txt);
   return '\n\nSe ti può servire, questi sono i numeri giusti: ' + list.join('; ') + '.';
 }
+function hx(t, messages) { t = String(t || ''); return t + helpAppend(t, messages, ''); }
 // Messaggio fisso se TUTTI i modelli falliscono su un messaggio di crisi: la persona non resta mai senza risposta
 const CRISIS_FALLBACK_TEXT = 'Mi dispiace, ho avuto un problema tecnico proprio adesso, ma non voglio lasciarti senza una risposta. Quello che stai vivendo conta. Se stai pensando di farti del male o sei in pericolo, chiama subito il 112. Puoi anche parlare con una persona vera di Telefono Amico Italia al 02 2327 2327 (anche su WhatsApp al 324 011 7252). Scrivimi di nuovo tra un momento: sono qui.';
 // Seconda rete di sicurezza per Best-of-N: se i modelli ammettono di non avere dati
@@ -2413,7 +2414,7 @@ async function handlerCore(req) {
           const result = await Promise.any(race.map(p => p.then(r => r || Promise.reject())));
           if (result) {
             send({ type: 'multi_winner', model: result.model.name });
-            for (let i = 0; i < result.text.length; i += 4) send({ type: 'token', token: result.text.slice(i, i+4) });
+            { const _h = hx(result.text, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
             send({ type: 'done' });
           }
         } catch { send({ type: 'error', message: 'Tutti i modelli hanno fallito' }); }
@@ -2451,7 +2452,7 @@ async function handlerCore(req) {
             const lastTry = await callWithFallback(providers, slim, Math.min(maxTokens, 1200), temperature, ACTIVE_MAIN);
             if (lastTry && lastTry.text) {
               send({ type: 'multi_winner', model: lastTry.model || 'GPT-OSS 120B' });
-              for (let i = 0; i < lastTry.text.length; i += 4) send({ type: 'token', token: lastTry.text.slice(i, i+4) });
+              { const _h = hx(lastTry.text, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
               send({ type: 'done' }); return;
             }
           } catch (e) { console.log('[AI] ultimo tentativo fallito: ' + e.message); }
@@ -2459,7 +2460,7 @@ async function handlerCore(req) {
         }
         if (valid.length === 1) {
           send({ type: 'multi_winner', model: valid[0].model });
-          for (let i = 0; i < valid[0].text.length; i += 4) send({ type: 'token', token: valid[0].text.slice(i, i+4) });
+          { const _h = hx(valid[0].text, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
           send({ type: 'done' }); return;
         }
 
@@ -2515,7 +2516,7 @@ async function handlerCore(req) {
         // prezzi): una risposta sbagliata veniva riproposta identica per un'ora.
         if (cacheable && !multiNeedsWeb && !multiWebCtx) setCache(getCacheKey(messages, smartModel), synthesis);
         send({ type: 'multi_winner', model: 'Sintesi Multi-AI' });
-        for (let i = 0; i < synthesis.length; i += 4) send({ type: 'token', token: synthesis.slice(i, i+4) });
+        { const _h = hx(synthesis, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
         send({ type: 'done' });
       }
     });
@@ -2935,7 +2936,7 @@ async function handlerCore(req) {
       if (!folderMode && finalAnswer) { const _pd = ipPlaceDisclosure(req, userText, finalAnswer); if (_pd) finalAnswer = _pd + finalAnswer; }
       checkDateConsistency(finalAnswer, WEB_TRIGGERS.some(re => re.test(userText)));
       send({ type: 'meta', webSearchUsed: usedWeb, model: lastModelUsed, provider: lastProviderUsed, alert: buildAlert(lastR) });
-      for (let i = 0; i < finalAnswer.length; i += 4) send({ type: 'token', token: finalAnswer.slice(i, i + 4) });
+      { const _h = hx(finalAnswer, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
       send({ type: 'done' });
     });
     return new Response(readable, { status: 200, headers: sseH });
@@ -2953,7 +2954,7 @@ async function handlerCore(req) {
       console.log('[AI] Cache HIT');
       const readable = makeSSE(async (send) => {
         send({ type: 'meta', webSearchUsed: false });
-        for (let i = 0; i < cached.length; i += 4) send({ type: 'token', token: cached.slice(i, i+4) });
+        { const _h = hx(cached, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
         send({ type: 'done' });
       });
       return new Response(readable, { status: 200, headers: sseH });
