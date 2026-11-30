@@ -2417,7 +2417,24 @@ async function handlerCore(req) {
             { const _h = hx(result.text, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
             send({ type: 'done' });
           }
-        } catch { send({ type: 'error', message: 'Tutti i modelli hanno fallito' }); }
+        } catch {
+          // 2026-11-30 (1.015/1.019): in modalita' Veloce i 3 modelli usano solo Groq; se Groq rifiuta tutti (limite al minuto) l'utente
+          // vedeva un errore. Ora ultimo tentativo con l'intera catena di riserva (come in Best) e, sui messaggi di crisi, il testo fisso con i numeri.
+          console.log('[AI] Veloce: 3/3 falliti su Groq -> ultimo tentativo con la catena completa');
+          try {
+            const lt = await callWithFallback(providers, multiMessages, Math.min(maxTokens, 1200), temperature, ACTIVE_MAIN);
+            if (lt && lt.text) {
+              send({ type: 'multi_winner', model: lt.model || 'GPT-OSS 120B' });
+              { const _h = hx(lt.text, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
+              send({ type: 'done' }); return;
+            }
+          } catch (e) { console.log('[AI] Veloce: ultimo tentativo fallito: ' + e.message); }
+          const _umF = (messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ');
+          if (helpNeeds(_umF).any) {
+            for (let i = 0; i < CRISIS_FALLBACK_TEXT.length; i += 4) send({ type: 'token', token: CRISIS_FALLBACK_TEXT.slice(i, i + 4) });
+            send({ type: 'done' });
+          } else send({ type: 'error', message: 'Tutti i modelli hanno fallito' });
+        }
 
       } else {
         // Best: tutti in parallelo + giudice
