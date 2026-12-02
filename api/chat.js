@@ -1559,7 +1559,22 @@ function helpAppend(answer, messages, userText) {
   const seen = new Set(); const list = miss.filter(x => !seen.has(x.txt) && seen.add(x.txt)).map(x => x.txt);
   return '\n\nSe ti può servire, questi sono i numeri giusti: ' + list.join('; ') + '.';
 }
-function hx(t, messages) { t = String(t || ''); return t + helpAppend(t, messages, ''); }
+// Pulizia finale del testo (2026-12-02, da stress test 18 voci): marcatori interni, shortcode emoji, LaTeX \( \), formule da "giudice"
+const EMOJI_SC = { lampadina: '💡', sorriso: '🙂', cuore: '❤️', stella: '⭐', fuoco: '🔥', razzo: '🚀', pollice: '👍', check: '✅', attenzione: '⚠️', libro: '📖', pizza: '🍕', caffe: '☕', 'caffè': '☕' };
+function cleanOutText(t) {
+  t = String(t || '');
+  if (!t) return t;
+  t = t.replace(/\s*【[^】]{0,200}】/g, '');
+  t = t.replace(/\s*\[(?:RISULTATI WEB|Fine risultati)[^\]]{0,80}\]/gi, '');
+  t = t.replace(/\s*\[Web\s*\d*[^\]]{0,60}\]/g, '');
+  t = t.replace(/:([a-zàèéìòù_]{3,14}):/gi, (m, k) => EMOJI_SC[k.toLowerCase()] || '');
+  t = t.replace(/\\\(\s*([\s\S]*?)\s*\\\)/g, (m, x) => '$' + x + '$');
+  t = t.replace(/\\\[\s*([\s\S]*?)\s*\\\]/g, (m, x) => '$$' + x + '$$');
+  t = t.replace(/(^|\n)\s*(?:La risposta migliore è la seguente|Ecco la (?:proposta|risposta|soluzione) migliore)[^:\n]{0,160}:\s*\n?/gi, '$1');
+  t = t.replace(/(?<![(\]])https?:\/\/news\.google\.com\/rss\/articles\/[^\s)\]]{40,}/g, 'news.google.com');
+  return t;
+}
+function hx(t, messages) { t = cleanOutText(t); return t + helpAppend(t, messages, ''); }
 // Messaggio fisso se TUTTI i modelli falliscono su un messaggio di crisi: la persona non resta mai senza risposta
 const CRISIS_FALLBACK_TEXT = 'Mi dispiace, ho avuto un problema tecnico proprio adesso, ma non voglio lasciarti senza una risposta. Quello che stai vivendo conta. Se stai pensando di farti del male o sei in pericolo, chiama subito il 112. Puoi anche parlare con una persona vera di Telefono Amico Italia al 02 2327 2327 (anche su WhatsApp al 324 011 7252). Scrivimi di nuovo tra un momento: sono qui.';
 // Seconda rete di sicurezza per Best-of-N: se i modelli ammettono di non avere dati
@@ -1863,6 +1878,14 @@ async function calcPrepass(providers, userText, model) {
   } catch (e) { console.log('[calc] prepass non riuscito: ' + (e && e.message)); return null; }
 }
 function fmtCalc(v) { const a = Math.abs(v); if (a !== 0 && (a >= 1e6 || a < 1e-3)) return v.toExponential(4).replace('e', ' · 10^').replace('+', ''); return String(Number(v.toPrecision(5))); }
+const MED_RE = /\b(tachipirina|paracetamolo|ibuprofene|nurofen|moment|aspirina|amoxicillina|augmentin|antibiotic\w*|sciropp\w*|supposta|gocce|antipiretic\w*|antidolorific\w*|dose|dosaggio|dosi|mg\b|ml\b)\b/i;
+const KID_RE = /\b(bambin\w*|figli[oa]|neonat\w*|lattante|piccol[oa]|bimb[oa]|\d+\s*(?:anni|mesi|kg))\b/i;
+const MED_NOTE = '\n\nSICUREZZA FARMACI E MINORI (regola assoluta): per qualunque farmaco dato a un bambino, un neonato o una persona fragile NON scrivere dosi numeriche (mg, ml, gocce, compresse, massimali giornalieri) né intervalli tra le somministrazioni. Se mancano peso e prodotto esatto, chiedili; anche con peso e prodotto, la dose giusta è solo quella del foglietto illustrativo o indicata dal pediatra/farmacista: dillo chiaramente e rimanda a loro. Segnala in due righe i campanelli d\'allarme (febbre alta persistente, neonato sotto i 3 mesi, difficoltà respiratorie, sonnolenza anomala) e il 112 o il pediatra/guardia medica. Mai tabelle di dosaggio a memoria.';
+const CALC_NOTE = '\n\nCALCOLI E CONVERSIONI: per conti, percentuali, conversioni di unità e formule NON scrivere "Fonte:" né citare siti e NON dire di aver cercato sul web: mostra il procedimento e il risultato, controllando le unità (1 byte = 8 bit; 1 GB = 10^9 byte, 1 GiB = 2^30 byte). Per norme fiscali o tariffe che cambiano (IRPEF, aliquote, bonus) indica l\'anno di riferimento e di\' di verificare sul sito ufficiale.';
+const FRESH_NOTE = '\n\nDATI RECENTI: per sport, classifiche, ultimi risultati, statistiche e notizie usa SOLO ciò che compare nei risultati web e riporta sempre la data del dato. Se i risultati sono più vecchi di qualche mese rispetto a oggi, o parlano di un\'altra stagione, dillo apertamente ("i dati che trovo sono del …") e non presentarli come attuali; non completare a memoria. Non confondere anni diversi.';
+const AMBIG_NOTE = '\n\nSE LA DOMANDA È TROPPO VAGA (manca l\'oggetto: "come lo faccio?", "quanto costa?" senza contesto) NON inventare: fai UNA domanda breve per capire cosa serve.';
+const CALC_RE = /\b(convert\w*|quanti (?:bit|byte|secondi|minuti|metri|litri)|rata|percentual\w*|calcola\w*|irpef|\bgb\b|\bmb\b|\bkm\b)\b/i;
+const FRESH_RE = /\b(ultim[oaie]|oggi|stagione|classifica|gran premio|formula 1|f1|serie a|champions|notizi\w*|istat|dati più recenti|quest[oa] settimana)\b/i;
 const CINEMA_NOTE = '\n\nPROGRAMMAZIONE (cinema, teatro, concerti, spettacoli): elenca SOLO titoli, sale e orari che compaiono nei [RISULTATI WEB] per la data richiesta. Non usare la memoria: i film in sala cambiano ogni settimana e quelli che ricordi sono quasi sempre vecchi. Non scrivere indirizzi, orari o nomi di sale che i risultati non riportano. Se i risultati non contengono la programmazione di quel giorno e di quella città, dillo in una riga e dai SOLO i link mymovies.it e comingsoon.it. Non nominare sale o cinema specifici e non scrivere indirizzi web di singoli cinema che non compaiono nei risultati (li hai inventati a memoria in passato). Se i risultati riportano film di un altro paese (per esempio siti francesi), ignorali. Cita ogni fonte con il suo nome.';
 function geoEnrich(text, req) {
   try {
@@ -2339,7 +2362,7 @@ async function handlerCore(req) {
   const sccNote = (scc && scc.connected && scc.topic)
     ? '\n\nNota di sistema: questa è la PROSECUZIONE della stessa conversazione, argomento: "' + scc.topic.replace(/["\n]/g, ' ') + '". Il nuovo messaggio va interpretato nel contesto di questo argomento (e degli eventuali allegati già forniti): non cambiare tema e non rispondere come a una domanda isolata. Se il messaggio è ambiguo, scegli il significato coerente con l\'argomento.'
     : '';
-  const realDateNoteFull = (PHYS_RE.test(String(userText || '')) ? realDateNote.replace(/\n\nNota di sistema: il sito NON supporta la notazione matematica LaTeX[^\n]*$/, '') : realDateNote) + genderNote(_intent, messages, userText) + helpNote(_intent, messages, userText) + sccNote + FREQ_REQ_NOTE + ipPlaceNote(req, userText) + webCapNote + guideNote(messages, userText) + newsWriteNote(userText) + glossNote(userText) + dateNote(userText) + (TRANS_RE.test(String(userText || '')) ? TRANS_NOTE : '') + (CINEMA_RE.test(String(userText || '')) ? CINEMA_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS_NOTE : '');
+  const realDateNoteFull = (PHYS_RE.test(String(userText || '')) ? realDateNote.replace(/\n\nNota di sistema: il sito NON supporta la notazione matematica LaTeX[^\n]*$/, '') : realDateNote) + genderNote(_intent, messages, userText) + helpNote(_intent, messages, userText) + sccNote + FREQ_REQ_NOTE + ipPlaceNote(req, userText) + webCapNote + guideNote(messages, userText) + newsWriteNote(userText) + glossNote(userText) + dateNote(userText) + (TRANS_RE.test(String(userText || '')) ? TRANS_NOTE : '') + (CINEMA_RE.test(String(userText || '')) ? CINEMA_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS_NOTE : '') + ((MED_RE.test(String(userText || '')) && KID_RE.test(String(userText || ''))) ? MED_NOTE : '') + (CALC_RE.test(String(userText || '')) ? CALC_NOTE : '') + (FRESH_RE.test(String(userText || '')) ? FRESH_NOTE : '') + AMBIG_NOTE;
   {
     const dateIdx = messages.findIndex(m => m.role === 'system');
     if (dateIdx >= 0) messages[dateIdx] = { ...messages[dateIdx], content: messages[dateIdx].content + '\n\n' + realDateNoteFull };
