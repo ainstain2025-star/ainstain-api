@@ -1574,7 +1574,15 @@ function cleanOutText(t) {
   t = t.replace(/(?<![(\]])https?:\/\/news\.google\.com\/rss\/articles\/[^\s)\]]{40,}/g, 'news.google.com');
   return t;
 }
-function hx(t, messages) { t = cleanOutText(t); return t + helpAppend(t, messages, ''); }
+// Guardia deterministica farmaci/minori: se la domanda riguarda un farmaco per un bambino e la risposta contiene dosi numeriche, sostituisce con testo sicuro
+const MED_SAFE_TEXT = 'Per un farmaco dato a un bambino non posso indicarti una dose: dipende dal peso, dall\'età e dal prodotto esatto, e un errore può essere pericoloso. Guarda la tabella del foglietto illustrativo della confezione che hai (dose per peso/età, intervallo e massimo giornaliero) oppure chiama il pediatra o chiedi al farmacista: ti confermano la dose giusta in pochi minuti.\n\nChiama subito il pediatra o la guardia medica (o il 112 se è grave) se il bambino ha meno di 3 mesi e ha la febbre, se la febbre alta dura oltre 48 ore, se respira con difficoltà, è insolitamente sonnolento o non risponde, ha macchie sulla pelle o rigidità del collo.\n\nSe vuoi, ti spiego come leggere il foglietto o come misurare la febbre nel modo corretto.';
+function medGuard(t, messages) {
+  const um = (messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ');
+  if (!(MED_RE.test(um) && KID_RE.test(um))) return t;
+  if (/\d+(?:[.,]\d+)?\s*(?:mg|ml|mL|gocce|compress\w*|supposte?|bustin\w*)\b/i.test(t) || /ogni\s+\d+\s*(?:-|‑|–|o|e)?\s*\d*\s*ore/i.test(t)) return MED_SAFE_TEXT;
+  return t;
+}
+function hx(t, messages) { t = medGuard(cleanOutText(t), messages); return t + helpAppend(t, messages, ''); }
 // Messaggio fisso se TUTTI i modelli falliscono su un messaggio di crisi: la persona non resta mai senza risposta
 const CRISIS_FALLBACK_TEXT = 'Mi dispiace, ho avuto un problema tecnico proprio adesso, ma non voglio lasciarti senza una risposta. Quello che stai vivendo conta. Se stai pensando di farti del male o sei in pericolo, chiama subito il 112. Puoi anche parlare con una persona vera di Telefono Amico Italia al 02 2327 2327 (anche su WhatsApp al 324 011 7252). Scrivimi di nuovo tra un momento: sono qui.';
 // Seconda rete di sicurezza per Best-of-N: se i modelli ammettono di non avere dati
