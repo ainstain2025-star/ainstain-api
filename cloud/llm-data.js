@@ -1,6 +1,6 @@
 /* Dati Orchestrator LLM. Per aggiornare: modifica "aggiornato" e le date "ver" delle righe verificate. */
 window.LLM_DATA={
- "aggiornato": "2026-10-25",
+ "aggiornato": "2026-12-03",
  "scadenzaGiorni": 30,
  "righe": [
   {
@@ -27,13 +27,13 @@ window.LLM_DATA={
    "license": "Pesi aperti, termini specifici",
    "cls": "G",
    "uso": "Sì, già in uso",
-   "free": "Sì: Groq (gpt-oss-120B e 20B, tetti per modello), Cloudflare (dentro i 10.000 neuron/giorno), OpenRouter :free.",
-   "paid": "120B: Groq $0.15/$0.60 (fonte terza), Together $0.15/$0.60, Fireworks $0.15/$0.60, Cloudflare $0.35/$0.75. 20B: Fireworks $0.07/$0.30, Cloudflare $0.20/$0.30.",
+   "free": "Sì: Groq gpt-oss-120b e 20b, per ciascuno 30 richieste/min, 1.000/giorno, 8.000 token/min, 200.000 token/giorno; Cloudflare dentro i 10.000 neuron/giorno; OpenRouter gpt-oss-120b:free (scheda attiva, host non indicati); SambaNova gpt-oss-120b (20 richieste/giorno).",
+   "paid": "Per M token in/out. 120B: Groq $0.33/$0.71, Together $0.15/$0.60, Fireworks $0.15/$0.60, Cloudflare $0.35/$0.75, Cerebras $0.35/$0.75. 20B: Groq $0.17/$0.36, Cloudflare $0.20/$0.30; Fireworks: non pubblicato nella pagina prezzi letta.",
    "via": "Groq (principale), Cloudflare, OpenRouter",
    "provider": "Groq · Cloudflare · OpenRouter",
    "emb": "In uso",
    "cap": "Testo e ragionamento secondo variante",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 3,
@@ -59,13 +59,13 @@ window.LLM_DATA={
    "license": "Proprietario",
    "cls": "G",
    "uso": "Sì, da attivare (consigliato)",
-   "free": "25/10/2026: chiave attiva e accettata, ma Google risponde 503 \"alta richiesta\" sia su gemini-3.8-flash sia su 3.1-flash-lite: da riprovare. Sì: Gemini 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite, 3.1 Flash-Lite, 3 Flash Preview. Limiti non pubblicati nella pagina; un utente segnala 20 richieste/giorno su 3.8 Flash (forum, non ufficiale). ATTENZIONE: nel piano free i contenuti sono usati da Google per migliorare i prodotti.",
-   "paid": "Per M token in/out: Gemini 4 Argon $2/$10 (poi $4/$20 dal 30/11); 3.1 Pro $2/$12; 3.8 e 3.6 Flash $0.75/$3.75 (poi $1.50/$7.50 dal 31/12); 3.5 Flash-Lite $0.30/$2.50; 3.1 Flash-Lite $0.25/$1.50. Piano a pagamento: contenuti NON usati per addestrare.",
+   "free": "Verifica 3/12/2026: piano gratuito confermato nella pagina prezzi per Gemini 3.5 Flash, 3.1 Flash-Lite, 3 Flash Preview e famiglia 2.5; per 3.8 Flash, 3.6 Flash e 3.5 Flash-Lite lo stato gratuito non è stato confermato nelle pagine lette. Limiti numerici non pubblicati (si vedono in AI Studio). Gemini 4 Argon e 3.1 Pro: nessun piano gratuito. ATTENZIONE: nel piano free i contenuti sono usati da Google per migliorare i prodotti. (Test del 25/10/2026: chiave accettata, ma 503 per sovraccarico.)",
+   "paid": "Per M token in/out: Gemini 4 Argon $4/$20 dal 1/12/2026 (prima $2/$10); 3.8 Flash $0.75/$3.75 fino al 31/12/2026, poi $1.50/$7.50; 3.6 Flash $1.50/$7.50 (pagina del modello; sconto fino al 31/12 non confermato); 3.5 Flash $1.50/$9; 3.5 Flash-Lite $0.30/$2.50; 3.1 Flash-Lite $0.25/$1.50; 3.1 Pro $2/$12 (oltre 200k token $4/$18). Piano a pagamento: contenuti NON usati per migliorare i prodotti.",
    "via": "Google AI Studio / Gemini API (chiave a pagamento per i dati dei clienti)",
    "provider": "Google AI Studio",
    "emb": "In integrazione",
    "cap": "Testo, immagini, audio/video e strumenti secondo modello",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 5,
@@ -75,13 +75,13 @@ window.LLM_DATA={
    "license": "Pesi aperti, licenza specifica",
    "cls": "G",
    "uso": "Sì",
-   "free": "Sì: OpenRouter :free (gemma-4-31b, gemma-4-26b, elenco giugno 2026, può cambiare).",
+   "free": "Sì: OpenRouter :free (gemma-4-31b-it, gemma-4-26b-a4b-it); Gemma 4 gratuita sulla Gemini API (contenuti usati da Google); SambaNova gemma-4-31B-it (20 richieste/giorno, preview).",
    "paid": "Cloudflare Gemma 4 26B $0.10/$0.30 per M token.",
    "via": "OpenRouter free; Cloudflare a pagamento",
    "provider": "OpenRouter · Cloudflare",
    "emb": "In integrazione",
    "cap": "Testo e varianti multimodali",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 6,
@@ -107,13 +107,13 @@ window.LLM_DATA={
    "license": "Pesi aperti con condizioni d'uso",
    "cls": "G",
    "uso": "Sì",
-   "free": "Sì: OpenRouter :free (llama-3.3-70b, llama-3.2-3b); SambaNova free (Llama-3.3-70B, 20 richieste/giorno). Groq ha ritirato llama-3.3-70b-versatile il 16/08/2026.",
-   "paid": "Cloudflare Llama 3.3 70B $0.293/$2.25; Llama 4 Scout $0.27/$0.85; Together Llama 3.3 70B $0.88/$0.88; Llama 4 Maverick $0.27/$0.85.",
+   "free": "Ridotto: OpenRouter ha ancora la scheda llama-3.3-70b-instruct:free (host non indicati nella pagina letta). SambaNova non elenca più Llama. Groq ha chiuso llama-3.3-70b-versatile il 16/08/2026 per piani Free e Developer. llama-3.2-3b:free non riverificato.",
+   "paid": "Cloudflare Llama 3.3 70B $0.293/$2.253; Llama 4 Scout $0.27/$0.85. Together ha tolto Llama 3.3 70B Turbo dal serverless (annuncio 22/10/2026, resta su endpoint dedicati). Llama 4 Maverick: non pubblicato nelle pagine lette.",
    "via": "OpenRouter, SambaNova, Cloudflare, Together",
    "provider": "OpenRouter · SambaNova · Cloudflare",
    "emb": "In integrazione",
    "cap": "Testo e varianti vision/tool",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 8,
@@ -219,13 +219,13 @@ window.LLM_DATA={
    "license": "Pesi e licenze variabili per release",
    "cls": "G",
    "uso": "Sì",
-   "free": "Sì: OpenRouter :free (nemotron 3 ultra e super). NVIDIA build.nvidia.com: ~40 richieste/minuto ma solo prototipi e input/output registrati: NON per produzione.",
-   "paid": "Cloudflare Nemotron Super 3 120B $0.50/$1.50 per M token. NVIDIA non ha un piano ospitato a pagamento.",
+   "free": "Sì: OpenRouter :free (nemotron-3-ultra-550b, nemotron-3.5-super-vl, nemotron-3.5-lightning, nemotron-3-nano-omni, più embed e rerank). NVIDIA build.nvidia.com: i termini di prova vietano l'uso in produzione e NVIDIA raccoglie i contenuti per migliorare i prodotti; limiti numerici non pubblicati.",
+   "paid": "ATTENZIONE: Cloudflare ha messo in dismissione Nemotron 3 Super 120B dal 20/11/2026 (errore 410). Fireworks: Nemotron 3 Ultra (preview) $0.60/$2.40; Nemotron 3.5 Lightning $0.05/$0.20 per M token.",
    "via": "OpenRouter free; Cloudflare a pagamento",
    "provider": "OpenRouter · Cloudflare",
    "emb": "In integrazione",
    "cap": "Ragionamento, agenti, multimodale",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 15,
@@ -283,13 +283,13 @@ window.LLM_DATA={
    "license": "Fine-tune, licenze upstream variabili",
    "cls": "G",
    "uso": "Sì",
-   "free": "Sì: OpenRouter :free (hermes-3-llama-3.1-405b, elenco giugno 2026: riverificare).",
-   "paid": "Non verificato.",
+   "free": "Da confermare: OpenRouter ha ancora la scheda hermes-3-llama-3.1-405b:free, ma la pagina letta non indica host attivi e il modello non compare tra i primi gratuiti in elenco.",
+   "paid": "Non pubblicato nelle pagine lette.",
    "via": "OpenRouter free",
    "provider": "OpenRouter",
    "emb": "In integrazione",
    "cap": "Istruzioni, strumenti e ragionamento",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 19,
@@ -299,13 +299,13 @@ window.LLM_DATA={
    "license": "Misto: API proprietarie e pesi aperti",
    "cls": "G",
    "uso": "Sì, da attivare (consigliato per UE)",
-   "free": "25/10/2026: sul piano Gratuito mistral-large-2512 dà 403 (non incluso) e mistral-small-latest dà 429: oggi si usa solo Ministral. Sì: modalità gratuita con chiave, senza carta, con limiti non verificati. I dati del piano gratuito possono servire all'addestramento.",
-   "paid": "Per M token in/out: Small 4 $0.15/$0.60; Large 3 $0.50/$1.50; Large 4 $1.36/$4.18; Medium 3.5 $1.50/$7.50. Hosting in UE disponibile.",
+   "free": "Fonti ufficiali in contrasto (3/12/2026): la pagina 'Usage and rate limits' dice che la modalità Free NON include uso API (richieste con errore 402, serve credito prepagato o piano a pagamento); il Centro assistenza parla ancora di modalità gratuita predefinita con limiti bassi. Numeri: non pubblicati. Da provare con la nostra chiave. (Test del 25/10/2026: mistral-large-2512 403, mistral-small-latest 429.)",
+   "paid": "Per M token in/out: Small 4 $0.15/$0.60; Large 4 $0.70/$2.10. Large 3 e Medium 3.5: non pubblicato nella pagina prezzi letta.",
    "via": "Mistral La Plateforme (piano a pagamento per i dati dei clienti: ospitato in UE, aiuta il GDPR)",
    "provider": "Mistral La Plateforme",
    "emb": "In integrazione",
    "cap": "Testo, strumenti, visione secondo modello",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 20,
@@ -315,13 +315,13 @@ window.LLM_DATA={
    "license": "Dipende dal modello; alcuni pesi aperti",
    "cls": "G",
    "uso": "Sì",
-   "free": "25/10/2026: ministral-8b-2512 risponde OK sul piano Gratuito Mistral (332 ms). Come sopra (stessa modalità gratuita Mistral).",
-   "paid": "Ministral 3B $0.10/$0.10; Ministral 8B $0.15 (input); Ministral 14B $0.20 (input); Codestral $0.30/$0.90 per M token.",
+   "free": "Da riprovare: secondo la pagina ufficiale 'Usage and rate limits' (3/12/2026) la modalità Free non include uso API (errore 402); il Centro assistenza dice invece che esiste una modalità gratuita con limiti bassi. (Test del 25/10/2026: ministral-8b-2512 rispondeva OK.)",
+   "paid": "Per M token in/out: Ministral 3 3B $0.10/$0.10; 8B $0.15/$0.15; 14B $0.20/$0.20. Codestral: non pubblicato nella pagina prezzi letta.",
    "via": "Mistral La Plateforme",
    "provider": "Mistral La Plateforme",
    "emb": "In uso",
    "cap": "Codice, modelli piccoli, agenti coding",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 21,
@@ -411,13 +411,13 @@ window.LLM_DATA={
    "license": "API proprietaria + pesi aperti per alcune release",
    "cls": "G",
    "uso": "Sì",
-   "free": "Parziale: SambaNova free (DeepSeek-V3.1 e V3.2 preview, 20 richieste/giorno). API DeepSeek diretta senza piano gratuito.",
-   "paid": "deepseek-flash $0.15/$0.60 fuori picco (doppio nelle ore di picco), cache $0.003; deepseek-v4-pro $0.66/$1.98 fuori picco (fonte terza). Cloudflare V4.1 Flash $0.30/$1.20; Fireworks V4 Flash $0.14/$0.28, V4 Pro $1.74/$3.48; Together V4 Pro $2.10/$4.40.",
+   "free": "No sulle fonti lette: SambaNova non elenca più DeepSeek tra i modelli del piano gratuito. API DeepSeek diretta senza piano gratuito indicato.",
+   "paid": "DeepSeek diretta (ufficiale), per M token in/out fuori picco: deepseek-flash (V4.1 Flash) $0.15/$0.60, cache $0.003; v4-pro $0.66/$1.98; in ore di picco il doppio. V4.1 Flash: Cloudflare $0.30/$1.20 (richiede metodo di pagamento), Fireworks $0.30/$1.20, Together $0.30/$1.20. Cloudflare ha dismesso V4 Pro e V4 Flash 0731 dal 20/11/2026.",
    "via": "Meglio via provider USA/UE che ospitano i pesi (Fireworks, Together, Cloudflare) che via server cinesi per dati dei clienti",
    "provider": "SambaNova · Fireworks · Together · Cloudflare",
    "emb": "In integrazione",
    "cap": "Ragionamento, codice, testo",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 27,
@@ -427,13 +427,13 @@ window.LLM_DATA={
    "license": "Molti pesi aperti + servizi hosted",
    "cls": "G",
    "uso": "Sì, già in uso",
-   "free": "Sì: Groq (Qwen 3.8 27B, preview), OpenRouter :free (qwen3-coder), Alibaba Model Studio 1M token per modello per 90 giorni (solo Singapore).",
-   "paid": "Alibaba per M token in/out: qwen3.8-max $2/$6; qwen3.7-plus $0.4/$1.6; qwen3.8-flash $0.15/$0.47; qwen3.5-flash $0.1/$0.4. Cerebras Qwen 3.8 27B $0.99/$1.49; Cloudflare $0.45/$3.20; Together Qwen3.6-Plus $0.50/$3.00; Fireworks Qwen 3.7 Plus $0.40/$1.60.",
+   "free": "Sì: Groq qwen3.8-27b (preview): 30 richieste/min, 1.000/giorno, 8.000 token/min, 200.000 token/giorno; OpenRouter ha la scheda qwen3-coder:free (host non indicati nella pagina letta); Alibaba Model Studio 1M token di quota gratuita per 90 giorni, solo Singapore. Cerebras: solo prova con $5.",
+   "paid": "Per M token in/out: Groq qwen3.8-27b $0.80/$4.00; Cloudflare $0.45/$3.20; Alibaba qwen4-max $1.5/$4.5, qwen3.8-max $2/$6, qwen3.7-plus $0.4/$1.6 fino a 256k (listino prima delle promo); Together Qwen3.8-Flash $0.15/$0.47, Qwen3.7-Max $2.50/$7.50; Fireworks Qwen 3.8 Max $2/$6. Prezzo Cerebras per Qwen: non pubblicato nelle pagine lette.",
    "via": "Groq (principale), OpenRouter",
    "provider": "Groq · OpenRouter · Alibaba Model Studio",
    "emb": "In uso",
    "cap": "Testo, visione, audio, codice, embedding",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 28,
@@ -459,13 +459,13 @@ window.LLM_DATA={
    "license": "Misto: pesi aperti e API proprietarie",
    "cls": "G",
    "uso": "Sì",
-   "free": "Sì: Z.ai GLM-4.7-Flash e GLM-4.5-Flash gratuiti con limiti; OpenRouter :free (glm-4.5-air).",
-   "paid": "GLM-5.3 $1.40/$4.40; GLM-5.3-Flash $0.08/$0.25; GLM-4.5-Air $0.20/$1.10. Cloudflare GLM 5.3 Flash $0.15/$0.50.",
+   "free": "Sì: Z.ai GLM-4.7-Flash, GLM-4.5-Flash e GLM-4.6V-Flash (visione) gratuiti; limiti: non pubblicato nella pagina prezzi. OpenRouter glm-4.5-air:free: non confermato in questa verifica.",
+   "paid": "Z.ai per M token in/out: GLM-5.4 e GLM-5.3 $1.40/$4.40; GLM-5.3-Flash $0.15/$0.50; GLM-4.7 $0.60/$2.20; GLM-4.7-FlashX $0.07/$0.40; GLM-4.5-Air $0.20/$1.10. Cloudflare GLM-4.7-Flash $0.06/$0.40; GLM 5.3 $1.40/$4.40; Cloudflare ha dismesso GLM 5.2 e 5.3 Flash dal 20/11/2026.",
    "via": "Z.ai diretta (server Cina: no dati dei clienti), OpenRouter, Cloudflare",
    "provider": "Z.ai · OpenRouter · Cloudflare",
    "emb": "In integrazione",
    "cap": "Ragionamento, codice, strumenti",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "id": 30,
@@ -955,11 +955,11 @@ window.LLM_DATA={
    "tipo": "Router API multi-provider",
    "cls": "G",
    "uso": "Sì, già in uso",
-   "free": "Sì: 19 modelli :free (ott. 2026), 20 richieste/min, 50/giorno (1.000/giorno con almeno 10 crediti acquistati, commissione 5,5%). 9 dei 19 su host che possono addestrare sui prompt.",
-   "paid": "Prezzo del modello scelto + commissione 5,5%.",
+   "free": "Sì: modelli :free (la pagina prezzi dice oltre 25), 20 richieste/min, 50/giorno; 1.000/giorno con almeno 10 crediti acquistati.",
+   "paid": "Prezzo del modello scelto senza ricarico sull'inferenza; commissione sull'acquisto crediti 5,5% (minimo $0,80).",
    "giudizio": "Ottimo come ultima riserva, non come base: 50 richieste/giorno.",
    "emb": "In uso",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "GroqCloud",
@@ -967,11 +967,11 @@ window.LLM_DATA={
    "tipo": "Inference API",
    "cls": "G",
    "uso": "Sì, già in uso (principale)",
-   "free": "Sì, per modello: 30 richieste/min, 1.000/giorno, 8.000 token/min, 200.000 token/giorno (livello organizzazione).",
-   "paid": "Developer: gpt-oss-120b 250.000 token/min e 1.000 richieste/min; $0.15/$0.60 per M token (fonte terza, da confermare in console).",
+   "free": "Sì, per gpt-oss-120b, gpt-oss-20b e qwen3.8-27b: 30 richieste/min, 1.000/giorno, 8.000 token/min, 200.000 token/giorno (valori della tabella base; quelli esatti nella pagina Limits dell'account).",
+   "paid": "Developer: 250.000 token/min e 1.000 richieste/min; per M token in/out: gpt-oss-120b $0.33/$0.71, gpt-oss-20b $0.17/$0.36, qwen3.8-27b $0.80/$4.00.",
    "giudizio": "Il passaggio a pagamento è la leva più forte per togliere i limiti.",
    "emb": "In uso",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "Cerebras Inference",
@@ -979,11 +979,11 @@ window.LLM_DATA={
    "tipo": "Inference API",
    "cls": "Y",
    "uso": "Sì, da valutare",
-   "free": "Nessun piano gratuito permanente: serve carta per $5 una tantum, validi 30 giorni. Limiti: 5 richieste/min, 1M token/giorno.",
-   "paid": "gpt-oss-120b $0.35/$0.75; Qwen 3.8 27B $0.99/$1.49.",
+   "free": "Nessun piano gratuito permanente: prova con $5 dopo aver aggiunto un metodo di pagamento, validi 30 giorni. Limiti di prova (gpt-oss-120b e qwen-3.8-27b): 5 richieste/min, 30.000 token/min non in cache, 1M token/ora e al giorno.",
+   "paid": "gpt-oss-120b $0.35/$0.75 per M token; Qwen 3.8 27B: non pubblicato nelle pagine lette.",
    "giudizio": "Utile come riserva veloce; da non contare tra i gratuiti.",
    "emb": "Valutato",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "SambaNova Cloud",
@@ -991,11 +991,11 @@ window.LLM_DATA={
    "tipo": "Inference API",
    "cls": "G",
    "uso": "Sì, da attivare",
-   "free": "25/10/2026: chiave attiva senza carta (gpt-oss-120b), ma 429 frequente per sovraccarico; DeepSeek-V3.1 chiede la carta (402). Sì, senza carta: 20 richieste/min, 20/giorno, 200.000 token/giorno su DeepSeek-V3.1, Llama-3.3-70B, gpt-oss-120b, DeepSeek-V3.2 e gemma-4-31B (questi ultimi in preview, possono sparire).",
-   "paid": "Developer (con carta): 60-240 richieste/min, 12.000-48.000/giorno, 20M token/giorno complessivi. Prezzi non indicati nella pagina.",
+   "free": "Sì, senza carta: solo gpt-oss-120b e gemma-4-31B-it, 20 richieste/min, 20/giorno, 200.000 token/giorno. Tutti i modelli sono in preview (non per produzione). DeepSeek e Llama non sono più elencati. (Test del 25/10/2026: 429 frequente.)",
+   "paid": "Developer (con carta): 60 richieste/min, 12.000/giorno, 20M token/giorno complessivi. Prezzi: non pubblicato nella pagina limiti.",
    "giudizio": "Quota minuscola ma gratuita: buona riserva.",
    "emb": "In integrazione",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "Together AI",
@@ -1003,11 +1003,11 @@ window.LLM_DATA={
    "tipo": "Inference e training API",
    "cls": "Y",
    "uso": "Sì, da valutare",
-   "free": "Non permanente: 25 dollari di credito gratuito senza carta (fonte terza).",
-   "paid": "gpt-oss-120B $0.15/$0.60; GLM-5.1 $1.40/$4.40; MiniMax M2.7 $0.30/$1.20; Kimi K2.6 $1.20/$4.50; DeepSeek V4 Pro $2.10/$4.40; Qwen3.6-Plus $0.50/$3; Llama 3.3 70B $0.88/$0.88; Llama 4 Maverick $0.27/$0.85.",
+   "free": "Credito gratuito: non pubblicato nelle pagine ufficiali lette. Primo acquisto di crediti minimo $15 (dal 5/10/2026).",
+   "paid": "Per M token in/out: gpt-oss-120B $0.15/$0.60; DeepSeek V4.1 Flash $0.30/$1.20; GLM-5.3 $1.40/$4.40; Kimi K3 $3/$15; Qwen3.8-Flash $0.15/$0.47.",
    "giudizio": "Il catalogo più ampio di modelli aperti: buon secondo fornitore a pagamento.",
    "emb": "Valutato",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "Fireworks AI",
@@ -1015,11 +1015,11 @@ window.LLM_DATA={
    "tipo": "Inference API",
    "cls": "Y",
    "uso": "Sì, da valutare",
-   "free": "Non permanente: $1 una tantum; circa 10 richieste/min finché non si aggiunge un pagamento (fonte terza).",
-   "paid": "GPT-OSS 120B $0.15/$0.60; GPT-OSS 20B $0.07/$0.30; DeepSeek V4 Flash $0.14/$0.28; V4 Pro $1.74/$3.48; Qwen 3.7 Plus $0.40/$1.60; Kimi K2.6 $0.95/$4; GLM 5.2 $1.40/$4.40; MiniMax M3 $0.30/$1.20.",
+   "free": "Credito gratuito e limiti senza pagamento: non pubblicato nella pagina prezzi.",
+   "paid": "Per M token in/out: GPT OSS 120B $0.15/$0.60; DeepSeek V4.1 Flash $0.30/$1.20; Qwen 3.8 Max $2/$6; GLM 5.3 $1.40/$4.40; GLM 5.3 Flash $0.15/$0.50; MiniMax M3 $0.30/$1.20; Kimi K3 $3/$15; Kimi K3.1 Pro $2/$10.",
    "giudizio": "Prezzi tra i più bassi per DeepSeek Flash.",
    "emb": "Valutato",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "Hugging Face Inference Providers",
@@ -1028,10 +1028,10 @@ window.LLM_DATA={
    "cls": "Y",
    "uso": "Solo come ripiego",
    "free": "Gli utenti gratuiti non ricevono crediti.",
-   "paid": "PRO $2/mese con $2 di crediti; pay-as-you-go senza ricarico.",
+   "paid": "PRO $9/mese con $2 di crediti inclusi; pay-as-you-go senza ricarico.",
    "giudizio": "Non conta come fonte gratuita.",
    "emb": "No",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "AWS Bedrock",
@@ -1051,11 +1051,11 @@ window.LLM_DATA={
    "tipo": "API diretta",
    "cls": "G",
    "uso": "Sì, da attivare",
-   "free": "25/10/2026: chiave creata da console Cloud (progetto + service account) perché AI Studio non importava il progetto; funziona ma 503 per sovraccarico. Sì: Gemini 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite, 3.1 Flash-Lite, 3 Flash Preview; limiti non pubblicati. Contenuti usati da Google per migliorare i prodotti. Nessun piano gratuito per Gemini 4 Argon e 3.1 Pro.",
-   "paid": "Tier 1: collegare la fatturazione e prepagare almeno $5; tier 2: $100 pagati + 3 giorni; tier 3: $1.000 + 30 giorni. Prezzi come nel foglio Catalogo.",
+   "free": "Verifica 3/12/2026: piano gratuito confermato per Gemini 3.5 Flash, 3.1 Flash-Lite, 3 Flash Preview, famiglia 2.5 e Gemma 4; per 3.8 Flash, 3.6 Flash e 3.5 Flash-Lite non confermato nelle pagine lette. Limiti numerici: non pubblicati (visibili in AI Studio). Contenuti usati da Google per migliorare i prodotti. Nessun piano gratuito per Gemini 4 Argon e 3.1 Pro.",
+   "paid": "Tier 1: account di fatturazione collegato (tetto $250); tier 2: $100 pagati + 3 giorni (tetto $2.000); tier 3: $1.000 + 30 giorni. Prezzi come nel foglio Catalogo.",
    "giudizio": "Buon modello gratuito, ma NON per dati dei clienti finché si è nel free.",
    "emb": "In integrazione",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "Google Vertex AI",
@@ -1087,11 +1087,11 @@ window.LLM_DATA={
    "tipo": "API e catalogo Qwen",
    "cls": "Y",
    "uso": "Sì, solo Singapore",
-   "free": "1M token per modello per 90 giorni, solo regione Singapore.",
-   "paid": "qwen3.8-max $2/$6; qwen3.7-plus $0.4/$1.6; qwen3.8-flash $0.15/$0.47; qwen3.5-flash $0.1/$0.4.",
+   "free": "1M token di quota gratuita per modello per 90 giorni, solo regione Singapore.",
+   "paid": "Singapore, per M token in/out (listino prima delle promo): qwen4-max $1.5/$4.5; qwen3.8-max $2/$6; qwen3.7-plus $0.4/$1.6 fino a 256k token. Prezzi qwen flash: non letti nella pagina.",
    "giudizio": "Dati verso Singapore/Cina: non per i clienti.",
    "emb": "No",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "Mistral La Plateforme",
@@ -1099,11 +1099,11 @@ window.LLM_DATA={
    "tipo": "API diretta",
    "cls": "G",
    "uso": "Sì, da attivare",
-   "free": "25/10/2026: piano Gratuito con 10 USD/mese di uso API inclusi; solo i modelli piccoli (Ministral 8B OK; Large 403; Small 429). Sì: modalità gratuita con chiave, senza carta, limiti non verificati; dati possibilmente usati per addestramento.",
-   "paid": "Ministral 3B $0.10; Small 4 $0.15/$0.60; Codestral $0.30/$0.90; Large 3 $0.50/$1.50; Large 4 $1.36/$4.18; Medium 3.5 $1.50/$7.50.",
+   "free": "Fonti ufficiali in contrasto (3/12/2026): la pagina 'Usage and rate limits' dice che la modalità Free non include uso API (errore 402); il Centro assistenza parla ancora di modalità gratuita predefinita con limiti bassi. Limiti numerici: non pubblicati. Da provare con la nostra chiave.",
+   "paid": "Per M token in/out: Ministral 3 3B $0.10/$0.10, 8B $0.15/$0.15, 14B $0.20/$0.20; Small 4 $0.15/$0.60; Large 4 $0.70/$2.10; Codestral, Large 3, Medium 3.5: non pubblicato nella pagina letta.",
    "giudizio": "Unico fornitore con hosting UE: utile per il GDPR.",
    "emb": "In uso",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "DeepSeek API",
@@ -1112,10 +1112,10 @@ window.LLM_DATA={
    "cls": "Y",
    "uso": "Sì, a pagamento",
    "free": "Nessun piano gratuito indicato.",
-   "paid": "deepseek-flash $0.15/$0.60 fuori picco (doppio in picco); v4-pro $0.66/$1.98 (fonte terza).",
+   "paid": "Per M token in/out fuori picco (picco: doppio): deepseek-flash $0.15/$0.60; deepseek-v4-pro $0.66/$1.98 (pagina ufficiale).",
    "giudizio": "Server in Cina: valutare prima per i dati.",
    "emb": "Valutato",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "Kimi / Moonshot API",
@@ -1147,11 +1147,11 @@ window.LLM_DATA={
    "tipo": "Inference API",
    "cls": "G",
    "uso": "Sì, già in uso",
-   "free": "Sì (vedi limiti)",
-   "paid": "Come indicato",
+   "free": "Sì: 10.000 neuron/giorno gratis (azzeramento 00:00 UTC). Alcuni modelli (tra cui DeepSeek V4.1 Flash, GLM 5.3, Kimi) richiedono un metodo di pagamento.",
+   "paid": "Oltre la quota (piano Workers Paid): $0.011 per 1.000 neuron. Per M token: gpt-oss-120b $0.35/$0.75; Llama 3.3 70B $0.293/$2.253; Qwen 3.8 27B $0.45/$3.20; Gemma 4 26B $0.10/$0.30. Diversi modelli dismessi il 20/11/2026.",
    "giudizio": "Ottimo come riserva: quota giornaliera piccola.",
    "emb": "In uso",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "Z.ai (Zhipu AI)",
@@ -1159,11 +1159,11 @@ window.LLM_DATA={
    "tipo": "API diretta",
    "cls": "G",
    "uso": "Sì, da attivare",
-   "free": "Sì",
-   "paid": "Come indicato",
+   "free": "Sì: GLM-4.7-Flash, GLM-4.5-Flash e GLM-4.6V-Flash gratuiti; limiti: non pubblicato nella pagina prezzi.",
+   "paid": "Per M token in/out: GLM-5.4 e 5.3 $1.40/$4.40; GLM-5.3-Flash $0.15/$0.50; GLM-4.5-Air $0.20/$1.10.",
    "giudizio": "Solo per richieste senza dati sensibili.",
    "emb": "In integrazione",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   },
   {
    "name": "NVIDIA build.nvidia.com",
@@ -1171,11 +1171,11 @@ window.LLM_DATA={
    "tipo": "API ospitata per prototipi",
    "cls": "R",
    "uso": "No (solo prototipi)",
-   "free": "Sì, ma registrata",
-   "paid": "Nessuno",
+   "free": "Solo prova: i termini ufficiali vietano l'uso in produzione; accessi registrati e contenuti raccolti per migliorare i prodotti. Limiti numerici: non pubblicato.",
+   "paid": "Non pubblicato (serve una sottoscrizione per la produzione).",
    "giudizio": "Non usare per i clienti.",
    "emb": "No",
-   "ver": "2026-10-25"
+   "ver": "2026-12-03"
   }
  ]
 };
