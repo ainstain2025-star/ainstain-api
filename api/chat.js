@@ -37,6 +37,10 @@ const PROVIDER_CHAIN = [
   { name: 'Mistral',    url: 'https://api.mistral.ai/v1/chat/completions',                           model: 'mistral-small-latest',                       keyEnv: 'MISTRAL_API_KEY',   noDocs: true, exImg: true },
   { name: 'Gemini',     url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-3.8-flash',                       keyEnv: 'GEMINI_API_KEY',    noDocs: true },
   { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions',         model: 'openrouter/free',                            keyEnv: 'OPENROUTER_API_KEY', extraHeaders: { 'HTTP-Referer': 'https://ainstain.site', 'X-Title': 'AInstAIn' } },
+  // Z.AI / GLM (aggiunto 2026-12-03) — ultima riserva prima di Cloudflare. Modelli "Free" nella pagina prezzi ufficiale (docs.z.ai/guides/overview/pricing): GLM-4.7-Flash, GLM-4.5-Flash.
+  // Fonti terze: ~1 richiesta/secondo, ~1.000 richieste/giorno (NON verificato sul sito ufficiale). Servizio con sede in Cina: nessuna fonte dice cosa fanno dei contenuti -> noDocs (niente documenti/foto).
+  // SPENTO finche' non esiste ZAI_API_KEY su Vercel. Modello cambiabile con ZAI_MODEL. "thinking: disabled" evita che il ragionamento interno finisca nel testo.
+  { name: 'ZAI',        url: 'https://api.z.ai/api/paas/v4/chat/completions',          model: 'glm-4.7-flash',                              keyEnv: 'ZAI_API_KEY',       noDocs: true, extraBody: { thinking: { type: 'disabled' } } },
 ];
 
 // AGGIORNAMENTO CRITICO 2026-09-11: llama-3.3-70b-versatile e
