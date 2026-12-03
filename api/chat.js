@@ -33,7 +33,8 @@ const PROVIDER_CHAIN = [
   // noDocs: i documenti e le foto degli utenti NON escono verso questi tre (nei piani gratuiti di Google e Mistral i contenuti possono servire ad addestrare i modelli).
   // Tetti gratuiti verificati il 2026-10-25: SambaNova 20 richieste e 200.000 token/giorno; Mistral e Gemini limiti non pubblicati.
   // Se uno risponde 429/503/errore, il codice passa al successivo senza mostrare nulla all'utente.
-  { name: 'SambaNova',  url: 'https://api.sambanova.ai/v1/chat/completions',                         model: 'DeepSeek-V3.1',                              keyEnv: 'SAMBANOVA_API_KEY', noDocs: true },
+  // SambaNova DISATTIVATA 2026-12-03: provtest in produzione risponde 402 "A payment method is required" (il piano gratuito non basta piu'). Riattivare solo se torna gratuito.
+  // { name: 'SambaNova',  url: 'https://api.sambanova.ai/v1/chat/completions',                         model: 'DeepSeek-V3.1',                              keyEnv: 'SAMBANOVA_API_KEY', noDocs: true },
   { name: 'Mistral',    url: 'https://api.mistral.ai/v1/chat/completions',                           model: 'mistral-small-latest',                       keyEnv: 'MISTRAL_API_KEY',   noDocs: true, exImg: true },
   { name: 'Gemini',     url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-3.8-flash',                       keyEnv: 'GEMINI_API_KEY',    noDocs: true },
   { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions',         model: 'openrouter/free',                            keyEnv: 'OPENROUTER_API_KEY', extraHeaders: { 'HTTP-Referer': 'https://ainstain.site', 'X-Title': 'AInstAIn' } },
