@@ -2122,7 +2122,7 @@ export default async function handler(req) {
 
 async function handlerCore(req) {
   const _info = REQINFO.get(req) || {};
-  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-ainstain-test' };
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers: cors });
   if (req.method !== 'POST')  return new Response('Method not allowed', { status: 405, headers: cors });
 
@@ -2257,7 +2257,17 @@ async function handlerCore(req) {
   const hfKey     = process.env.HUGGINGFACE_API_KEY;
   if (!groqKey) return new Response(JSON.stringify({ error: 'GROQ_API_KEY mancante' }), { status: 500, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-  const providers  = getProviders(process.env);
+  let providers  = getProviders(process.env);
+  // 2026-12-03: (1) Cloudflare va in FONDO alla catena chat: la sua quota (10.000 neuron/giorno) e' condivisa con la generazione e la modifica
+  // delle immagini, quindi la chat la usa solo se tutti gli altri provider hanno fallito. Groq resta primo (il codice multi-modello usa providers[0]).
+  providers = [...providers.filter(p => p.name !== 'Cloudflare'), ...providers.filter(p => p.name === 'Cloudflare')];
+  // (2) Intestazione di TEST: se su Vercel esiste TEST_TOKEN e la richiesta porta x-ainstain-test uguale a TEST_TOKEN, la richiesta NON usa
+  // Groq ne' Cloudflare (le quote dei clienti). Usare la modalita' singola: i modelli multi-modello sono nomi Groq. Senza TEST_TOKEN la funzione e' spenta.
+  const _testTok = process.env.TEST_TOKEN;
+  if (_testTok && req.headers.get('x-ainstain-test') === _testTok) {
+    providers = providers.filter(p => p.name !== 'Groq' && p.name !== 'Cloudflare');
+    if (!providers.length) return new Response(JSON.stringify({ error: 'Nessun provider riservato ai test configurato' }), { status: 503, headers: { ...cors, 'Content-Type': 'application/json' } });
+  }
   const userText   = getLastUserText(messages);
   // ── 2026-10-20: tetto Agente (solo Premium, per utente al giorno) ──
   if (agentMode && !_svc && folderResume) {
