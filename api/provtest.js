@@ -14,6 +14,7 @@ const LIST = [
   { name: 'Mistral',    url: 'https://api.mistral.ai/v1/chat/completions',       model: 'mistral-small-latest', keyEnv: 'MISTRAL_API_KEY' },
   { name: 'Gemini',     url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-3.8-flash', keyEnv: 'GEMINI_API_KEY' },
   { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions',    model: 'openrouter/free',     keyEnv: 'OPENROUTER_API_KEY', extraHeaders: { 'HTTP-Referer': 'https://ainstain.site', 'X-Title': 'AInstAIn' } },
+  { name: 'ZAI',        url: 'https://api.z.ai/api/paas/v4/chat/completions',    model: 'glm-4.7-flash',       keyEnv: 'ZAI_API_KEY', extraBody: { thinking: { type: 'disabled' } } },
 ];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -27,7 +28,7 @@ async function provaUno(p, env) {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
-      body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Rispondi solo con la parola: ok' }], max_tokens: 200, temperature: 0, stream: false }),
+      body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Rispondi solo con la parola: ok' }], max_tokens: 200, temperature: 0, stream: false, ...(p.extraBody || {}) }),
       signal: AbortSignal.timeout(20000),
     });
     const ms = Date.now() - t0;
