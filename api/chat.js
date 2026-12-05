@@ -2107,13 +2107,16 @@ export default async function handler(req) {
 
 async function handlerCore(req) {
   const _info = REQINFO.get(req) || {};
-  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-ainstain-test' };
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-ainstain-test, x-ainstain-solo-riservati' };
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers: cors });
   if (req.method !== 'POST')  return new Response('Method not allowed', { status: 405, headers: cors });
 
   // ── NUOVO: chi è davvero questo utente? (verifica server-side, non fidarsi del client) ──
   const isPremiumServer = await verifyPremiumToken(req);
   const clientIp = getClientIp(req);
+  // 2026-12-05: richiesta di TEST (stress test di VinDimax): porta l'intestazione x-ainstain-test uguale alla variabile TEST_TOKEN di Vercel.
+  // Solo per queste richieste NON si applica il tetto giornaliero Free. Senza TEST_TOKEN configurata la funzione e' spenta.
+  const _isTestReq = !!process.env.TEST_TOKEN && req.headers.get('x-ainstain-test') === process.env.TEST_TOKEN;
   _info.premium = !!isPremiumServer; _info.ip = clientIp;
 
   // FIX: prima, se Upstash Redis aveva anche un piccolo intoppo momentaneo,
@@ -2193,7 +2196,7 @@ async function handlerCore(req) {
     }
   } catch {}
   // ── NUOVO: tetto giornaliero solo per utenti Free (i Premium non hanno questo limite) ──
-  if (!isPremiumServer && !_svc) {
+  if (!isPremiumServer && !_svc && !_isTestReq) {
     try {
       const freeCheck = await freeDailyLimiter.limit(clientIp);
       if (!freeCheck.success) {
@@ -2248,8 +2251,8 @@ async function handlerCore(req) {
   providers = [...providers.filter(p => p.name !== 'Cloudflare'), ...providers.filter(p => p.name === 'Cloudflare')];
   // (2) Intestazione di TEST: se su Vercel esiste TEST_TOKEN e la richiesta porta x-ainstain-test uguale a TEST_TOKEN, la richiesta NON usa
   // Groq ne' Cloudflare (le quote dei clienti). Usare la modalita' singola: i modelli multi-modello sono nomi Groq. Senza TEST_TOKEN la funzione e' spenta.
-  const _testTok = process.env.TEST_TOKEN;
-  if (_testTok && req.headers.get('x-ainstain-test') === _testTok) {
+  // Per escludere anche Groq e Cloudflare serve in piu' l'intestazione x-ainstain-solo-riservati: 1 (di default un test usa la catena normale).
+  if (_isTestReq && req.headers.get('x-ainstain-solo-riservati') === '1') {
     providers = providers.filter(p => p.name !== 'Groq' && p.name !== 'Cloudflare');
     if (!providers.length) return new Response(JSON.stringify({ error: 'Nessun provider riservato ai test configurato' }), { status: 503, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
