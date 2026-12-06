@@ -2460,11 +2460,15 @@ async function handlerCore(req) {
   if (body.stream === false && !multiMode && !agentMode) {
     try {
       const result = await callWithFallback(providers, messages, maxTokens, temperature, smartModel);
-      return new Response(JSON.stringify({ choices: [{ message: { content: result.text } }] }), {
-        status: 200, headers: { ...cors, 'Content-Type': 'application/json' }
+      // 2026-12-06: per le richieste di TEST (x-ainstain-test valido) si aggiunge il nome del motore/modello
+      // che ha risposto davvero — serve solo per i confronti qualità di VinDimax, mai mostrato agli utenti normali.
+      const payload = { choices: [{ message: { content: result.text } }] };
+      if (_isTestReq) { payload.provider = result.provider; payload.model = result.model; }
+      return new Response(JSON.stringify(payload), {
+        status: 200, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8' }
       });
     } catch (e) {
-      return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: { ...cors, 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8' } });
     }
   }
 
