@@ -754,6 +754,16 @@ function getLastUserText(messages) {
 // risponde, cosi' la notizia piu' recente non dipende da un solo fornitore. Chiavi opzionali su Vercel:
 // TAVILY_API_KEY, BRAVE_API_KEY, SERPER_API_KEY. La chiave speciale 'KEYLESS' salta i motori a chiave (tetto raggiunto).
 const NEWSY_RE = /\b(notizie|news|ultime|ultim[oai]|oggi|ieri|stasera|stanotte|adesso|ha vinto|hanno vinto|risultat\w*|classifica|partita|sinner|serie a|champions|governo|elezioni|incidente|sciopero|borsa)\b/i;
+// 2026-12-06 (migliora acquisti, richiesta VinDimax "migliora la parte acquisti"): le domande di
+// prezzo trovavano solo quello che un articolo di news citava per caso (ricerca web generica),
+// non un vero comparatore. Nessuna API di comparazione prezzi e' disponibile gratis (verificato:
+// Google Shopping/Custom Search chiusa ai nuovi clienti e senza dati di prezzo, Idealo senza API
+// pubblica, Amazon PA-API richiede 3 vendite/180gg, eBay richiede approvazione partner). Soluzione
+// a costo zero: quando la domanda è di prezzo, SE la prima ricerca normale non ha già trovato un
+// euro, si tenta IN PIÙ (non al posto di) una ricerca Tavily ristretta ai siti di comparazione
+// prezzi italiani più noti. Non cambia nient'altro: nessuna domanda non di prezzo è toccata.
+const PREZZO_RE = /\b(prezzo|prezzi|costa|costano|costo|quanto costa|quanto costano|offerta|offerte|sconto|sconti|miglior prezzo|più economic\w*|piu economic\w*|conviene comprare|dove comprare|comparazione prezzi|confronto prezzi)\b/i;
+const PRICE_DOMAINS = ['trovaprezzi.it', 'idealo.it', 'amazon.it', 'eprice.it', 'unieuro.it', 'mediaworld.it', 'euronics.it'];
 function decEnt(t) {
   return String(t || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ')
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/g, "'").replace(/&nbsp;/g, ' ')
@@ -764,10 +774,12 @@ async function fetchTimeout(url, opts, ms) {
   const tm = setTimeout(() => ctl.abort(), ms || 6000);
   try { return await fetch(url, { ...(opts || {}), signal: ctl.signal }); } finally { clearTimeout(tm); }
 }
-async function searchTavily(query, apiKey) {
+async function searchTavily(query, apiKey, domains) {
+  const payload = { api_key: apiKey, query, search_depth: 'advanced', max_results: 5, include_answer: true };
+  if (domains && domains.length) payload.include_domains = domains;
   const res = await fetchTimeout('https://api.tavily.com/search', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ api_key: apiKey, query, search_depth: 'advanced', max_results: 5, include_answer: true }),
+    body: JSON.stringify(payload),
   }, 9000);
   if (!res.ok) throw new Error('Tavily ' + res.status);
   const data = await res.json();
@@ -873,6 +885,14 @@ async function tavilySearch(query, apiKey) {
   }
   if (!main && !news) {
     try { main = await searchDuckDuckGo(query); if (main) used = 'DuckDuckGo'; } catch (e) { console.log('[web] DuckDuckGo fallito: ' + e.message); }
+  }
+  // 2026-12-06: domanda di prezzo e nessun euro trovato finora -> un tentativo in più sui comparatori prezzi noti.
+  if (keyed && PREZZO_RE.test(query) && !/€|\beuro\b/i.test(main)) {
+    try {
+      const pr = await searchTavily(query, apiKey, PRICE_DOMAINS);
+      if (pr && pr.trim().length > 20) { main = main ? main + '\n\n' + pr : pr; used += (used ? '+' : '') + 'TavilyPrezzi'; }
+      else console.log('[web] TavilyPrezzi senza risultati');
+    } catch (e) { console.log('[web] TavilyPrezzi fallito: ' + e.message); }
   }
   console.log('[web] motore usato: ' + (used || 'NESSUNO') + ' <- "' + String(query).slice(0, 60) + '"');
   const wx = await weatherContext(query);
