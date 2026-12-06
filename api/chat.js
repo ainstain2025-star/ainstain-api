@@ -887,12 +887,25 @@ async function tavilySearch(query, apiKey) {
     try { main = await searchDuckDuckGo(query); if (main) used = 'DuckDuckGo'; } catch (e) { console.log('[web] DuckDuckGo fallito: ' + e.message); }
   }
   // 2026-12-06: domanda di prezzo e nessun euro trovato finora -> un tentativo in più sui comparatori prezzi noti.
-  if (keyed && PREZZO_RE.test(query) && !/€|\beuro\b/i.test(main)) {
-    try {
-      const pr = await searchTavily(query, apiKey, PRICE_DOMAINS);
-      if (pr && pr.trim().length > 20) { main = main ? main + '\n\n' + pr : pr; used += (used ? '+' : '') + 'TavilyPrezzi'; }
-      else console.log('[web] TavilyPrezzi senza risultati');
-    } catch (e) { console.log('[web] TavilyPrezzi fallito: ' + e.message); }
+  // Due livelli: Tavily mirato (qualità migliore, ma soggetto al tetto giornaliero CAP_WEB_IP) e, se ancora
+  // nessun euro, DuckDuckGo mirato sugli stessi domini (nessun tetto, nessuna chiave: funziona sempre, anche
+  // quando il tetto Tavily/Brave/Serper è già stato raggiunto da altre richieste dello stesso giorno/IP).
+  if (PREZZO_RE.test(query) && !/€|\beuro\b/i.test(main)) {
+    if (keyed) {
+      try {
+        const pr = await searchTavily(query, apiKey, PRICE_DOMAINS);
+        if (pr && pr.trim().length > 20) { main = main ? main + '\n\n' + pr : pr; used += (used ? '+' : '') + 'TavilyPrezzi'; }
+        else console.log('[web] TavilyPrezzi senza risultati');
+      } catch (e) { console.log('[web] TavilyPrezzi fallito: ' + e.message); }
+    }
+    if (!/€|\beuro\b/i.test(main)) {
+      try {
+        const siteQ = query + ' (' + PRICE_DOMAINS.map(d => 'site:' + d).join(' OR ') + ')';
+        const ddgp = await searchDuckDuckGo(siteQ);
+        if (ddgp && ddgp.trim().length > 20) { main = main ? main + '\n\n' + ddgp : ddgp; used += (used ? '+' : '') + 'DuckDuckGoPrezzi'; }
+        else console.log('[web] DuckDuckGoPrezzi senza risultati');
+      } catch (e) { console.log('[web] DuckDuckGoPrezzi fallito: ' + e.message); }
+    }
   }
   console.log('[web] motore usato: ' + (used || 'NESSUNO') + ' <- "' + String(query).slice(0, 60) + '"');
   const wx = await weatherContext(query);
