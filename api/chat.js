@@ -213,6 +213,12 @@ const WEB_TRIGGERS = [
   // FIX 2026-10-24 (stress test 1.030, p03/p02/p07): programmi TV e sport senza parole di tempo esplicite
   /\b(cinema|film in sala|programmazione|spettacol\w+|concert[oi])\b/i,
   /\b(stasera|stanotte|questa sera|palinsesto|programmi? tv|in tv|serie a|serie b|champions|atp|wta|formula 1|motogp)\b/i,
+  // FIX 2026-12-10 (segnalato da VinDimax): "caratteristiche/specifiche di un prodotto" (es. "caratteristiche
+  // Philips HD9216") non faceva scattare nessuna regola -> il router di intento classificava spesso come STABILE
+  // e NESSUNA ricerca partiva, lasciando il modello rispondere a memoria su un modello specifico che non conosceva.
+  // Questa regola è solo la rete di sicurezza a parole chiave (usata se il router non risponde); il fix principale
+  // è nel prompt del router (INTENT_ROUTER_PROMPT).
+  /\b(caratteristiche|scheda tecnica|specifiche tecniche)\b/i,
 ];
 // Le regex CALC_RE/IMAGE_RE/DATETIME_RE/REMEMBER_RE del vecchio dispatcher
 // a singolo tool non servono più: ora è l'AI stessa a scegliere lo
@@ -1466,7 +1472,7 @@ async function classifyNeedsFreshData(userText, providers) {
 const INTENT_ROUTER_PROMPT = `Sei un classificatore. Leggi l'ULTIMO messaggio dell'utente (il contesto precedente serve solo a capire i riferimenti come "e domani?", "grazie", "perché?") e rispondi con UNA riga JSON: {"i":"<CATEGORIA>","w":<true|false>,"g":"<F|M|N>"}
 Categorie:
 PERSONALE = emozioni, solitudine, ansia, relazioni, famiglia, coppia, amicizie, lavoro vissuto come difficoltà, lutto, salute mentale, sfoghi, decisioni di vita, ringraziamenti, richieste di ascolto o di consiglio sulla propria vita. Anche se contiene "perché", "come", "ora", "oggi" o domande.
-ATTUALITA = serve il mondo di oggi: sport (partite, classifiche, calciomercato), meteo, notizie, gossip e vip, politica o economia correnti, prezzi, borsa, cripto, orari, uscite di film/prodotti, cariche attuali, eventi in corso.
+ATTUALITA = serve il mondo di oggi: sport (partite, classifiche, calciomercato), meteo, notizie, gossip e vip, politica o economia correnti, prezzi, borsa, cripto, orari, uscite di film/prodotti, cariche attuali, eventi in corso, scheda tecnica/caratteristiche/specifiche di un prodotto commerciale preciso indicato per nome o modello (elettrodomestico, telefono, auto, elettronica, elettrouensile): i dati tecnici di un modello specifico possono mancare dall'addestramento o essere cambiati, quindi vanno sempre verificati sul web, anche se la domanda sembra solo "informativa".
 STABILE = conoscenza che non cambia: storia, geografia, scienza, definizioni, spiegazioni, matematica, cultura generale.
 COMPITO = scrivere, tradurre, riassumere, codice, analisi di un testo o file dell'utente.
 CHIACCHIERA = saluti, battute, domande sull'assistente.
@@ -1485,6 +1491,8 @@ Esempi:
 "Che tempo fa domani a Gragnano?" -> {"i":"ATTUALITA","w":true,"g":"N"}
 "Cosa è successo tra Fedez e Chiara?" -> {"i":"ATTUALITA","w":true,"g":"N"}
 "Chi è il presidente del Consiglio?" -> {"i":"ATTUALITA","w":true,"g":"N"}
+"Dammi le caratteristiche della friggitrice ad aria Philips HD9216" -> {"i":"ATTUALITA","w":true,"g":"N"}
+"Quali sono le specifiche dell'iPhone 17 Pro?" -> {"i":"ATTUALITA","w":true,"g":"N"}
 "Quando è caduto l'Impero romano?" -> {"i":"STABILE","w":false,"g":"N"}
 "Qual è la capitale dell'Australia?" -> {"i":"STABILE","w":false,"g":"N"}
 "Scrivimi una mail per il mio capo" -> {"i":"COMPITO","w":false,"g":"N"}
