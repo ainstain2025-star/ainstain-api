@@ -868,7 +868,7 @@ async function weatherContext(query) {
       return '- ' + wd + ' (' + day + '): ' + (WMO_IT[d.weather_code[i]] || 'variabile') + ', min ' + Math.round(d.temperature_2m_min[i]) + '°C / max ' + Math.round(d.temperature_2m_max[i]) + '°C, probabilità di pioggia ' + d.precipitation_probability_max[i] + '%, pioggia prevista ' + d.precipitation_sum[i] + ' mm, vento fino a ' + Math.round(d.wind_speed_10m_max[i]) + ' km/h';
     });
     console.log('[web] meteo Open-Meteo per ' + x.name + (x.admin1 ? ' (' + x.admin1 + ')' : ''));
-    return 'PREVISIONI METEO REALI (fonte: Open-Meteo, aggiornate adesso) per ' + x.name + (x.admin1 ? ', ' + x.admin1 : '') + ':\n' + rows.join('\n') + '\nUsa questi dati per rispondere (domani = il giorno dopo oggi in Italia) e cita Open-Meteo come fonte.';
+    return 'PREVISIONI METEO REALI (fonte: Open-Meteo, aggiornate adesso) per ' + x.name + (x.admin1 ? ', ' + x.admin1 : '') + ':\n' + rows.join('\n') + '\nUsa questi dati per rispondere (domani = il giorno dopo oggi in Italia) e cita Open-Meteo come fonte. Usa SOLO questi numeri: NON aggiungere allerte, avvisi, orari, stato del mare o altre fonti (per esempio comuni o protezione civile) che qui non compaiono; per le allerte ufficiali rimanda a protezionecivile.gov.it.';
   } catch (e) { console.log('[web] Open-Meteo fallito: ' + e.message); return ''; }
 }
 // 2026-12-11 (4.304 TV, 1.344 bitcoin): due fonti dedicate, come ESPN per lo sport e Open-Meteo per il meteo.
@@ -943,11 +943,63 @@ async function cryptoContext(query) {
     return 'PREZZI CRIPTO REALI (fonte: CoinGecko o Coinbase, quotazione di mercato):\n' + rows.join('\n') + '\nDai QUESTO prezzo, con la data/ora di aggiornamento, e cita CoinGecko. Se l\'utente confronta con altre fonti, spiega che le piattaforme di scambio possono differire di poco; non riportare altri prezzi.';
   } catch (e) { console.log('[web] CoinGecko fallito: ' + e.message); return ''; }
 }
+// 2026-12-11 (1.344 a19 cambio, 1.001 terremoti): altre due fonti dedicate, come ESPN, Open-Meteo, RaiPlay e CoinGecko.
+// Cambio: Frankfurter (tassi BCE, gratuito, senza chiave). Terremoti: INGV (servizio fdsnws ufficiale, gratuito, orari in UTC).
+const FX_CUR = [
+  { code: 'USD', re: /\b(dollar\w*|usd|\$)/i, name: 'dollaro USA' }, { code: 'GBP', re: /\b(sterlin\w*|gbp|£)/i, name: 'sterlina' },
+  { code: 'CHF', re: /\b(frank\w*\s+svizzer\w*|chf)\b/i, name: 'franco svizzero' }, { code: 'JPY', re: /\b(yen|jpy)\b/i, name: 'yen' },
+  { code: 'EUR', re: /\b(euro|eur|€)/i, name: 'euro' }
+];
+const FX_INTENT_RE = /\b(cambio|quanto vale|quanto valgono|quanto costa|valore|quotazione|convert\w*|vale|valgono|in (?:euro|dollar\w*|sterlin\w*|yen|frank\w*)|a euro|a dollari)\b/i;
+async function fxContext(query) {
+  const q = String(query || '');
+  if (!FX_INTENT_RE.test(q)) return '';
+  const found = FX_CUR.filter(c => c.re.test(q));
+  if (found.length === 0 || (found.length === 1 && found[0].code === 'EUR')) return '';
+  let from, to;
+  if (found.length >= 2) { // ordine in cui compaiono nel testo
+    found.sort((a, b) => q.search(a.re) - q.search(b.re)); from = found[0]; to = found[1];
+  } else { from = found[0]; to = FX_CUR[4]; }
+  const am = q.match(/(\d+(?:[.,]\d+)?)\s*(?:€|\$|£|dollar|euro|sterlin|yen|frank|usd|eur|gbp|chf|jpy)/i);
+  const amount = am ? parseFloat(am[1].replace(',', '.')) : 1;
+  try {
+    const r = await fetchTimeout('https://api.frankfurter.dev/v1/latest?base=' + from.code + '&symbols=' + to.code, {}, 6000);
+    if (!r.ok) return '';
+    const d = await r.json(); const rate = d && d.rates && d.rates[to.code];
+    if (!rate) return '';
+    const fmt = n => n.toLocaleString('it-IT', { maximumFractionDigits: 4 });
+    console.log('[web] cambio Frankfurter ' + from.code + '->' + to.code);
+    return 'CAMBIO REALE (fonte: Frankfurter, tassi di riferimento della Banca Centrale Europea, data ' + d.date + '): 1 ' + from.name + ' = ' + fmt(rate) + ' ' + to.name + '. ' + (amount !== 1 ? amount + ' ' + from.name + ' = ' + fmt(amount * rate) + ' ' + to.name + '. ' : '') + 'Sono tassi BCE di fine giornata lavorativa, non il cambio di banca o carta: le commissioni lo cambiano. Dai QUESTO tasso e la data, non riportare altri valori.';
+  } catch (e) { console.log('[web] Frankfurter fallito: ' + e.message); return ''; }
+}
+const QUAKE_RE = /\b(terremot\w*|sism\w*|scoss\w*|magnitudo|epicentro)\b/i;
+async function quakeContext(query) {
+  const q = String(query || '');
+  if (!QUAKE_RE.test(q)) return '';
+  if (/\b(storia|cos['’]è|cosa è|come si misura|come funziona|spiega\w*|scala richter|causa\w*|perch[eé])\b/i.test(q) && !/\b(oggi|ieri|ultim\w*|adesso|ora|recent\w*|stanotte|stamattina|settimana)\b/i.test(q)) return '';
+  const days = /\b(settimana|7 giorni)\b/i.test(q) ? 7 : /\bieri\b/i.test(q) ? 2 : 1;
+  const minmag = /\b(forte|forti|avvertit\w*|magnitudo [3-9])\b/i.test(q) ? 3 : 2;
+  try {
+    const start = new Date(Date.now() - days * 864e5).toISOString().slice(0, 19);
+    const r = await fetchTimeout('https://webservices.ingv.it/fdsnws/event/1/query?starttime=' + start + '&minmag=' + minmag + '&orderby=time&limit=12&format=text', {}, 7000);
+    if (!r.ok) return '';
+    const lines = (await r.text()).trim().split('\n').slice(1).filter(Boolean);
+    const ev = lines.map(l => l.split('|')).filter(f => f.length > 12 && f[13] === 'earthquake').map(f => {
+      const t = new Date(f[1] + 'Z');
+      const when = t.toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+      return '- ' + when + ' (ora italiana): magnitudo ' + f[10] + ' ' + f[9] + ', ' + f[12] + ', profondità ' + Math.round(parseFloat(f[4])) + ' km';
+    });
+    console.log('[web] terremoti INGV ' + ev.length);
+    return 'TERREMOTI REALI (fonte: INGV, Istituto Nazionale di Geofisica e Vulcanologia, ultimi ' + days + ' giorni, magnitudo almeno ' + minmag + ', i più recenti per primi):\n' + (ev.length ? ev.join('\n') : '(nessun evento in questo periodo)') + '\nUsa SOLO questi dati e cita INGV; i valori possono essere rivisti dall\'istituto. Elenco limitato ai 12 più recenti. Per segnalazioni ufficiali rimanda a terremoti.ingv.it.';
+  } catch (e) { console.log('[web] INGV fallito: ' + e.message); return ''; }
+}
 async function tavilySearch(query, apiKey) {
   // 2026-11-29 (4.343, 1.325): classifiche e risultati di calcio da fonte dedicata (ESPN), senza passare dalla ricerca web che dava pagine vecchie.
   { const sp = await sportsContext(query); if (sp) { console.log('[web] dati sportivi ESPN <- "' + String(query).slice(0, 60) + '"'); return sp; } }
   { const tv = await tvContext(query); if (tv) return tv; }
   { const cr = await cryptoContext(query); if (cr) return cr; }
+  { const fx = await fxContext(query); if (fx) return fx; }
+  { const qk = await quakeContext(query); if (qk) return qk; }
   const keyed = apiKey && apiKey !== 'KEYLESS';
   const chain = [];
   if (keyed) chain.push(['Tavily', () => searchTavily(query, apiKey)]);
