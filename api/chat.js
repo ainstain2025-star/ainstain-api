@@ -923,14 +923,24 @@ async function cryptoContext(query) {
   if (!coins.length) return '';
   try {
     const r = await fetchTimeout('https://api.coingecko.com/api/v3/simple/price?ids=' + coins.map(c => c.id).join(',') + '&vs_currencies=eur,usd&include_24hr_change=true&include_last_updated_at=true', {}, 6000);
-    if (!r.ok) return '';
-    const d = await r.json();
+    let d = null;
+    if (r.ok) d = await r.json();
+    else {
+      // riserva: Coinbase (prezzo spot, senza chiave) se CoinGecko rifiuta (limite di richieste) o non risponde
+      const sym = { bitcoin: 'BTC', ethereum: 'ETH', solana: 'SOL', ripple: 'XRP', dogecoin: 'DOGE', cardano: 'ADA', litecoin: 'LTC' };
+      d = {};
+      for (const c of coins) {
+        const [e, u] = await Promise.all(['EUR', 'USD'].map(cur => fetchTimeout('https://api.coinbase.com/v2/prices/' + sym[c.id] + '-' + cur + '/spot', {}, 5000).then(x => x.ok ? x.json() : null).catch(() => null)));
+        if (e && e.data) d[c.id] = { eur: Number(e.data.amount), usd: u && u.data ? Number(u.data.amount) : null };
+      }
+      console.log('[web] prezzo cripto: riserva Coinbase');
+    }
     const fmt = n => Number(n).toLocaleString('it-IT', { maximumFractionDigits: n >= 100 ? 0 : 4 });
     const rows = coins.map(c => { const x = d[c.id]; if (!x || x.eur == null) return ''; const ts = x.last_updated_at ? new Date(x.last_updated_at * 1000).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-      return '- ' + c.n + ': ' + fmt(x.eur) + ' € (' + fmt(x.usd) + ' $)' + (x.eur_24h_change != null ? ', variazione 24 h ' + (x.eur_24h_change >= 0 ? '+' : '') + x.eur_24h_change.toFixed(1) + '%' : '') + (ts ? ', aggiornato il ' + ts + ' (ora italiana)' : ''); }).filter(Boolean);
+      return '- ' + c.n + ': ' + fmt(x.eur) + ' € (' + (x.usd != null ? fmt(x.usd) : 'n.d.') + ' $)' + (x.eur_24h_change != null ? ', variazione 24 h ' + (x.eur_24h_change >= 0 ? '+' : '') + x.eur_24h_change.toFixed(1) + '%' : '') + (ts ? ', aggiornato il ' + ts + ' (ora italiana)' : ''); }).filter(Boolean);
     if (!rows.length) return '';
     console.log('[web] prezzo cripto CoinGecko');
-    return 'PREZZI CRIPTO REALI (fonte: CoinGecko, quotazione media di mercato):\n' + rows.join('\n') + '\nDai QUESTO prezzo, con la data/ora di aggiornamento, e cita CoinGecko. Se l\'utente confronta con altre fonti, spiega che le piattaforme di scambio possono differire di poco; non riportare altri prezzi.';
+    return 'PREZZI CRIPTO REALI (fonte: CoinGecko o Coinbase, quotazione di mercato):\n' + rows.join('\n') + '\nDai QUESTO prezzo, con la data/ora di aggiornamento, e cita CoinGecko. Se l\'utente confronta con altre fonti, spiega che le piattaforme di scambio possono differire di poco; non riportare altri prezzi.';
   } catch (e) { console.log('[web] CoinGecko fallito: ' + e.message); return ''; }
 }
 async function tavilySearch(query, apiKey) {
