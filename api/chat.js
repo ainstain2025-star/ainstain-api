@@ -1041,7 +1041,11 @@ async function tavilySearch(query, apiKey) {
   }
   console.log('[web] motore usato: ' + (used || 'NESSUNO') + ' <- "' + String(query).slice(0, 60) + '"');
   const wx = await weatherContext(query);
-  const res = [wx, main, news].filter(Boolean).join('\n\n');
+  // 2026-12-11: per una richiesta di solo meteo si usano i dati Open-Meteo da soli: unirli a notizie web di data non verificata
+  // faceva comparire allerte e avvisi non presenti nei dati (visto il 11 dic: «allerta meteo 9:00-21:00, Comune di Napoli»).
+  // Se l'utente chiede di allerte, maltempo o avvisi le notizie restano.
+  const _wxOnly = wx && !/\b(allert\w*|avvis\w*|protezione civile|maltempo|bollettin\w*|scuole chiuse|chiusur\w*)\b/i.test(String(query));
+  const res = (_wxOnly ? [wx] : [wx, main, news]).filter(Boolean).join('\n\n');
   if (!res) throw new Error('nessun motore di ricerca ha risposto');
   return res;
 }
