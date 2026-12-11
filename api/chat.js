@@ -871,9 +871,73 @@ async function weatherContext(query) {
     return 'PREVISIONI METEO REALI (fonte: Open-Meteo, aggiornate adesso) per ' + x.name + (x.admin1 ? ', ' + x.admin1 : '') + ':\n' + rows.join('\n') + '\nUsa questi dati per rispondere (domani = il giorno dopo oggi in Italia) e cita Open-Meteo come fonte.';
   } catch (e) { console.log('[web] Open-Meteo fallito: ' + e.message); return ''; }
 }
+// 2026-12-11 (4.304 TV, 1.344 bitcoin): due fonti dedicate, come ESPN per lo sport e Open-Meteo per il meteo.
+// TV: palinsesto pubblico di RaiPlay (solo canali Rai; Mediaset, La7 e Sky NON sono coperti e il testo lo dice).
+const RAI_CHANNELS = [
+  { slug: 'rai-1', re: /rai\s?(1|uno)\b/i, name: 'Rai 1' }, { slug: 'rai-2', re: /rai\s?(2|due)\b/i, name: 'Rai 2' },
+  { slug: 'rai-3', re: /rai\s?(3|tre)\b/i, name: 'Rai 3' }, { slug: 'rai-4', re: /rai\s?4\b/i, name: 'Rai 4' },
+  { slug: 'rai-5', re: /rai\s?5\b/i, name: 'Rai 5' }, { slug: 'rai-movie', re: /rai\s?movie/i, name: 'Rai Movie' },
+  { slug: 'rai-premium', re: /rai\s?premium/i, name: 'Rai Premium' }, { slug: 'rai-storia', re: /rai\s?storia/i, name: 'Rai Storia' },
+];
+const TV_RE = /\b(tv|televisione|palinsesto|in onda|prima serata|rai\s?\d|rai\s?(uno|due|tre)|canale 5|rete 4|italia 1|la7)\b/i;
+const TV_NOT_RAI_RE = /\b(canale 5|rete 4|italia 1|mediaset|la7|sky|nove|tv8|dazn)\b/i;
+async function tvContext(query) {
+  const q = String(query || '');
+  if (!TV_RE.test(q)) return '';
+  const asked = RAI_CHANNELS.filter(c => c.re.test(q));
+  const chans = asked.length ? asked : RAI_CHANNELS.slice(0, 3);
+  const tomorrow = /\bdomani\b/i.test(q);
+  const now = new Date(Date.now() + (tomorrow ? 86400000 : 0));
+  const parts = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(now);
+  const g = t => parts.find(p => p.type === t).value;
+  const dateStr = g('day') + '-' + g('month') + '-' + g('year');
+  const evening = /\b(stasera|sera|prima serata|domani sera)\b/i.test(q) || !/\b(oggi|mattina|pomeriggio|tutto il giorno)\b/i.test(q);
+  const blocks = [];
+  for (const c of chans) {
+    try {
+      const r = await fetchTimeout('https://www.raiplay.it/palinsesto/app/' + c.slug + '/' + dateStr + '.json', {}, 6000);
+      if (!r.ok) continue;
+      const ev = ((await r.json()) || {}).events || [];
+      const rows = ev.filter(e => e && e.hour && (!evening || e.hour >= '20:00') && e.hour <= '23:59')
+        .map(e => '- ' + e.hour + ' ' + (e.name || '').trim() + (e.duration_in_minutes ? ' (' + e.duration_in_minutes + ')' : ''));
+      if (rows.length) blocks.push(c.name + ':\n' + rows.slice(0, evening ? 6 : 14).join('\n'));
+    } catch (e) { console.log('[web] RaiPlay ' + c.slug + ' fallito: ' + e.message); }
+  }
+  if (!blocks.length) return '';
+  console.log('[web] palinsesto RaiPlay ' + dateStr);
+  const other = TV_NOT_RAI_RE.test(q);
+  return 'PALINSESTO TV REALE (fonte: RaiPlay, ' + dateStr.replace(/-/g, '/') + (evening ? ', dalle 20:00' : '') + ') solo per i canali Rai indicati:\n' + blocks.join('\n') +
+    '\nUsa SOLO questi dati e cita RaiPlay. Per Canale 5, Rete 4, Italia 1, La7, Sky e gli altri canali NON hai il palinsesto: dillo in una riga e rimanda alle guide TV delle emittenti' + (other ? ' (l\'utente ha chiesto proprio uno di questi canali: dì chiaramente che non lo hai e mostra solo i canali Rai trovati come alternativa)' : '') + '. Non inventare programmi.';
+}
+// Criptovalute: prezzo da UNA fonte (CoinGecko, quotazione media di mercato), così le fonti web divergenti non vengono mescolate.
+const CRYPTO_COINS = [
+  { id: 'bitcoin', re: /\b(bitcoin|btc)\b/i, n: 'Bitcoin' }, { id: 'ethereum', re: /\b(ethereum|ether|eth)\b/i, n: 'Ethereum' },
+  { id: 'solana', re: /\bsolana\b/i, n: 'Solana' }, { id: 'ripple', re: /\b(xrp|ripple)\b/i, n: 'XRP' },
+  { id: 'dogecoin', re: /\bdoge(coin)?\b/i, n: 'Dogecoin' }, { id: 'cardano', re: /\bcardano\b/i, n: 'Cardano' },
+  { id: 'litecoin', re: /\blitecoin\b/i, n: 'Litecoin' },
+];
+async function cryptoContext(query) {
+  const q = String(query || '');
+  if (!/\b(prezzo|quanto vale|quanto costa|vale|valore|quotazione|quota|oggi|adesso|ora|attuale)\b/i.test(q)) return '';
+  const coins = CRYPTO_COINS.filter(c => c.re.test(q));
+  if (!coins.length) return '';
+  try {
+    const r = await fetchTimeout('https://api.coingecko.com/api/v3/simple/price?ids=' + coins.map(c => c.id).join(',') + '&vs_currencies=eur,usd&include_24hr_change=true&include_last_updated_at=true', {}, 6000);
+    if (!r.ok) return '';
+    const d = await r.json();
+    const fmt = n => Number(n).toLocaleString('it-IT', { maximumFractionDigits: n >= 100 ? 0 : 4 });
+    const rows = coins.map(c => { const x = d[c.id]; if (!x || x.eur == null) return ''; const ts = x.last_updated_at ? new Date(x.last_updated_at * 1000).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      return '- ' + c.n + ': ' + fmt(x.eur) + ' € (' + fmt(x.usd) + ' $)' + (x.eur_24h_change != null ? ', variazione 24 h ' + (x.eur_24h_change >= 0 ? '+' : '') + x.eur_24h_change.toFixed(1) + '%' : '') + (ts ? ', aggiornato il ' + ts + ' (ora italiana)' : ''); }).filter(Boolean);
+    if (!rows.length) return '';
+    console.log('[web] prezzo cripto CoinGecko');
+    return 'PREZZI CRIPTO REALI (fonte: CoinGecko, quotazione media di mercato):\n' + rows.join('\n') + '\nDai QUESTO prezzo, con la data/ora di aggiornamento, e cita CoinGecko. Se l\'utente confronta con altre fonti, spiega che le piattaforme di scambio possono differire di poco; non riportare altri prezzi.';
+  } catch (e) { console.log('[web] CoinGecko fallito: ' + e.message); return ''; }
+}
 async function tavilySearch(query, apiKey) {
   // 2026-11-29 (4.343, 1.325): classifiche e risultati di calcio da fonte dedicata (ESPN), senza passare dalla ricerca web che dava pagine vecchie.
   { const sp = await sportsContext(query); if (sp) { console.log('[web] dati sportivi ESPN <- "' + String(query).slice(0, 60) + '"'); return sp; } }
+  { const tv = await tvContext(query); if (tv) return tv; }
+  { const cr = await cryptoContext(query); if (cr) return cr; }
   const keyed = apiKey && apiKey !== 'KEYLESS';
   const chain = [];
   if (keyed) chain.push(['Tavily', () => searchTavily(query, apiKey)]);
