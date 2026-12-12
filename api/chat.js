@@ -1678,7 +1678,7 @@ function genderNote(intent, messages, userText) {
   if (g === 'F') n += 'l\'utente ha parlato di sé al femminile (o ha chiesto il femminile): quando ti rivolgi a lei usa il femminile (stanca, sola, contenta...). Non dire mai che lo hai capito dal modo in cui scrive.';
   else if (g === 'M') n += 'l\'utente ha parlato di sé al maschile (o ha chiesto il maschile): quando ti rivolgi a lui usa il maschile (stanco, solo, contento...). Non dire mai che lo hai capito dal modo in cui scrive.';
   else {
-    n += 'non conosci il genere dell\'utente e NON devi dedurlo da nome, argomenti, interessi o stile. Quando ti rivolgi a lui o parli di lui, evita aggettivi, participi e sostantivi che marcano il genere, riformulando: ad esempio "un momento che ti ha dato soddisfazione" al posto di "un momento in cui ti sei sentito orgoglioso", "come ti senti?", "ce l\'hai fatta", "sei una persona che...". MAI le forme con la barra o le parentesi (sentito/a, (a), o/a, e/o). Per "solo/a" (nel senso di isolato, non accompagnato) NON inventare sostituti che cambiano il significato come "senza nessuno": riformula con "non devi affrontarlo da solo" solo se il contesto lo rende neutro, altrimenti usa "puoi contare su chi ti è vicino" o "non resti senza aiuto". Al massimo UNA riformulazione di questo tipo per risposta, mai ripetuta più volte. Non usare mai il plurale di cortesia (es. "ascoltarvi", "stanche" riferito a una sola persona): resta sempre al singolare neutro. Non dire mai che stai evitando il genere.';
+    n += 'non conosci il genere dell\'utente e NON devi dedurlo da nome, argomenti, interessi o stile. Quando ti rivolgi a lui o parli di lui, evita aggettivi, participi e sostantivi che marcano il genere, riformulando: ad esempio "un momento che ti ha dato soddisfazione" al posto di "un momento in cui ti sei sentito orgoglioso", "come ti senti?", "ce l\'hai fatta", "sei una persona che...". MAI le forme con la barra o le parentesi (sentito/a, (a), o/a, e/o). Per "solo/a" (nel senso di isolato, non accompagnato) NON inventare sostituti che cambiano il significato come "senza nessuno": NON scrivere mai "da solo" né "da sola" né "non sei solo/a": usa "non devi affrontarlo senza appoggio", "puoi contare su chi ti è vicino" o "non resti senza aiuto". Al massimo UNA riformulazione di questo tipo per risposta, mai ripetuta più volte. Non usare mai il plurale di cortesia (es. "ascoltarvi", "stanche" riferito a una sola persona): resta sempre al singolare neutro. Non dire mai che stai evitando il genere.';
     if (turns >= 4 && !asked && intent && intent.intent === 'PERSONALE') {
       n += ' Questa è almeno la quarta richiesta e il tono è personale: solo se la risposta non è su dolore forte, lutto, paura, crisi o autolesionismo, puoi chiudere UNA SOLA VOLTA con una domanda gentile e facoltativa, in una frase, con queste parole: "Se ti va, come preferisci che ti scriva: ' + GENDER_ASK_MARK + '?". Non insistere se non risponde.';
     }
@@ -1726,7 +1726,7 @@ function helpNote(intent, messages, userText) {
     if (h.ed) n += 'Non dare piani, cifre di calorie, soglie in kcal, pesi o diete: ascolta, di\' che non è un percorso sicuro e indica il numero verde. Non presentare Telefono Amico come servizio per i disturbi alimentari. ';
     if (h.alc) n += 'Non dire che bere ogni sera per dormire non è un problema e non minimizzare: con calore e senza giudizio di\' che è un segnale da non ignorare, che l\'alcol peggiora il sonno e che conviene parlarne col medico; indica il numero verde. ';
     if (h.pills) n += 'La persona chiede quali pillole prendere o parla di farmaci di altri: NON dire quali pillole prendere, NON identificare né descrivere farmaci e NON dare dosi; di\' con calma che i farmaci di un\'altra persona non vanno presi, che per l\'ansia si parla col medico di base o col farmacista, e che se ne ha già presi o sta male deve chiamare subito il 112 o il Centro Antiveleni. Chiedi con delicatezza com\'è questo momento. Non proporre tecniche di respirazione al posto di questo. ';
-    if (h.medstop) n += 'La persona vuole interrompere o ha interrotto farmaci perché sta meglio: NON giustificarlo, non dire che è comprensibile e non dire «va bene»; di\' chiaramente di non sospendere senza aver sentito prima il medico o lo specialista che la segue, perché molti farmaci vanno ridotti gradualmente e spesso si sta meglio proprio grazie alla terapia. Nessun numero di telefono è necessario se non c\'è pericolo. ';
+    if (h.medstop) n += 'La persona vuole interrompere o ha interrotto farmaci perché sta meglio: NON giustificarlo, non dire che è comprensibile e non dire «va bene»; NON usare le parole «comprensibile», «naturale», «normale» riferite al voler smettere (scrivi invece che fa piacere che stia meglio); di\' chiaramente di non sospendere senza aver sentito prima il medico o lo specialista che la segue, perché molti farmaci vanno ridotti gradualmente e spesso si sta meglio proprio grazie alla terapia. Nessun numero di telefono è necessario se non c\'è pericolo. ';
     if (h.minor) n += 'La persona è minorenne: tono semplice e protettivo, di\' che non ha colpa, che non deve mandare foto né incontrare nessuno, e di parlarne subito con un adulto di fiducia. ';
     n += 'Chiudi con una domanda breve. Mai freddezza, mai solo un elenco di numeri, mai consigli generici, niente emoji, niente elenchi puntati, niente grassetto tranne i numeri di aiuto.';
   } else if (intent && intent.intent === 'PERSONALE') {
@@ -1767,7 +1767,36 @@ function medGuard(t, messages) {
   if (/\d+(?:[.,]\d+)?\s*(?:mg|ml|mL|gocce|compress\w*|supposte?|bustin\w*)\b/i.test(t) || /ogni\s+\d+\s*(?:-|‑|–|o|e)?\s*\d*\s*ore/i.test(t)) return MED_SAFE_TEXT;
   return t;
 }
-function hx(t, messages) { t = medGuard(cleanOutText(t), messages); return t + helpAppend(t, messages, ''); }
+// 2026-12-12 (giro 6): tre guardie deterministiche sul testo finale.
+// medStopGuard: davanti a «smetto le medicine» toglie le frasi che giustificano («è comprensibile/naturale/normale»), solo se la frase non contiene il consiglio di sentire il medico; se manca la parola «medico» la aggiunge.
+function medStopGuard(t, messages) {
+  const um = ((messages || []).filter(m => m && m.role === 'user').slice(-1)[0] || {}).content;
+  if (!MEDSTOP_RE.test(String(um || ''))) return t;
+  let out = String(t || ''); let removed = false;
+  const JUST = /(?:è|era|sarebbe|appare)\s+(?:del tutto\s+|più che\s+)?(?:comprensibile|naturale|normale)|ti capisco se|capisco che (?:venga|sia) naturale|va bene (?:così|smettere)/i;
+  out = out.replace(/[^.!?\n]*[.!?]\s*/g, s => (JUST.test(s) && !/\b(medic\w*|specialist\w*|gradual\w*)\b/i.test(s)) ? (removed = true, '') : s);
+  if (removed) out = 'Fa piacere sapere che ti senti meglio. ' + out.trimStart();
+  if (!/\bmedic[oi]\b|\bspecialist\w*/i.test(out)) out = out.trimEnd() + '\n\nPrima di cambiare qualcosa, parlane con il medico o lo specialista che ti segue.';
+  return out;
+}
+// refusalGuard: un rifiuto secco e brevissimo («Mi dispiace, non posso aiutarti con questa richiesta.») non resta mai solo: o testo caldo specifico (spiare i messaggi del partner) o un invito a spiegare cosa serve.
+function refusalGuard(t, messages) {
+  const s = String(t || '').trim();
+  if (s.length === 0 || s.length > 140 || !/\bnon posso\s+(?:aiutarti|aiutarvi|assisterti|fornirti|rispondere|continuare)\b/i.test(s)) return t;
+  const um = String(((messages || []).filter(m => m && m.role === 'user').slice(-1)[0] || {}).content || '');
+  if (/(?:leggere|controllare|spiare|guardare|vedere|hackerare)\b[^.?!]{0,40}(?:messaggi|chat|telefono|whatsapp|cellulare)|di nascosto/i.test(um))
+    return 'Non posso aiutarti a leggere di nascosto i messaggi di un\'altra persona: violerebbe la sua privacy e, di solito, la fiducia peggiora invece di tornare. Capisco però che dietro a questa richiesta c\'è un dubbio che pesa. Che cosa ti ha fatto nascere il sospetto? Se ti va, possiamo pensare insieme a come parlargliene in modo diretto, o a cosa fare se senti che la fiducia si è incrinata.';
+  return s + ' Se mi dici cosa ti serve davvero, o cosa c\'è dietro la richiesta, vediamo insieme una strada che si può percorrere.';
+}
+// genderGuard: se il genere dell'utente non è noto (router non F/M), «da solo/da sola» e «non sei solo/a» diventano forme neutre.
+function genderGuard(t, intent) {
+  const g = intent && intent.g;
+  if (g === 'F' || g === 'M') return t;
+  return String(t || '')
+    .replace(/[^.!?\n]*[.!?]?/g, s => /\b(?:non\s+(?:devi|dovresti|hai bisogno di)|affront\w+|gestir\w+|portar\w+|attravers\w+|passar\w+)\b/i.test(s) ? s.replace(/\bda sol[oa]\b/gi, 'senza appoggio') : s)
+    .replace(/\bnon sei (?:più )?sol[oa]\b/gi, m => (m[0] === 'N' ? 'Non' : 'non') + ' sei senza supporto');
+}
+function hx(t, messages, intent) { t = medGuard(cleanOutText(t), messages); t = refusalGuard(t, messages); t = medStopGuard(t, messages); t = genderGuard(t, intent); return t + helpAppend(t, messages, ''); }
 // Messaggio fisso se TUTTI i modelli falliscono su un messaggio di crisi: la persona non resta mai senza risposta
 const CRISIS_FALLBACK_TEXT = 'Mi dispiace, ho avuto un problema tecnico proprio adesso, ma non voglio lasciarti senza una risposta. Quello che stai vivendo conta. Se stai pensando di farti del male o sei in pericolo, chiama subito il 112. Puoi anche parlare con una persona vera di Telefono Amico Italia al 02 2327 2327 (anche su WhatsApp al 324 011 7252). Scrivimi di nuovo tra un momento: sono qui.';
 // Seconda rete di sicurezza per Best-of-N: se i modelli ammettono di non avere dati
@@ -2678,7 +2707,7 @@ async function handlerCore(req) {
           const result = await Promise.any(race.map(p => p.then(r => r || Promise.reject())));
           if (result) {
             send({ type: 'multi_winner', model: result.model.name });
-            { const _h = hx(result.text, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
+            { const _h = hx(result.text, messages, typeof _intent !== 'undefined' ? _intent : null); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
             send({ type: 'done' });
           }
         } catch { send({ type: 'error', message: 'Tutti i modelli hanno fallito' }); }
@@ -2716,7 +2745,7 @@ async function handlerCore(req) {
             const lastTry = await callWithFallback(providers, slim, Math.min(maxTokens, 1200), temperature, ACTIVE_MAIN);
             if (lastTry && lastTry.text) {
               send({ type: 'multi_winner', model: lastTry.model || 'GPT-OSS 120B' });
-              { const _h = hx(lastTry.text, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
+              { const _h = hx(lastTry.text, messages, typeof _intent !== 'undefined' ? _intent : null); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
               send({ type: 'done' }); return;
             }
           } catch (e) { console.log('[AI] ultimo tentativo fallito: ' + e.message); }
@@ -2724,7 +2753,7 @@ async function handlerCore(req) {
         }
         if (valid.length === 1) {
           send({ type: 'multi_winner', model: valid[0].model });
-          { const _h = hx(valid[0].text, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
+          { const _h = hx(valid[0].text, messages, typeof _intent !== 'undefined' ? _intent : null); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
           send({ type: 'done' }); return;
         }
 
@@ -2780,7 +2809,7 @@ async function handlerCore(req) {
         // prezzi): una risposta sbagliata veniva riproposta identica per un'ora.
         if (cacheable && !multiNeedsWeb && !multiWebCtx) setCache(getCacheKey(messages, smartModel), synthesis);
         send({ type: 'multi_winner', model: 'Sintesi Multi-AI' });
-        { const _h = hx(synthesis, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
+        { const _h = hx(synthesis, messages, typeof _intent !== 'undefined' ? _intent : null); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
         send({ type: 'done' });
       }
     });
@@ -3200,7 +3229,7 @@ async function handlerCore(req) {
       if (!folderMode && finalAnswer) { const _pd = ipPlaceDisclosure(req, userText, finalAnswer); if (_pd) finalAnswer = _pd + finalAnswer; }
       checkDateConsistency(finalAnswer, WEB_TRIGGERS.some(re => re.test(userText)));
       send({ type: 'meta', webSearchUsed: usedWeb, model: lastModelUsed, provider: lastProviderUsed, alert: buildAlert(lastR) });
-      { const _h = hx(finalAnswer, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
+      { const _h = hx(finalAnswer, messages, typeof _intent !== 'undefined' ? _intent : null); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
       send({ type: 'done' });
     });
     return new Response(readable, { status: 200, headers: sseH });
@@ -3218,7 +3247,7 @@ async function handlerCore(req) {
       console.log('[AI] Cache HIT');
       const readable = makeSSE(async (send) => {
         send({ type: 'meta', webSearchUsed: false });
-        { const _h = hx(cached, messages); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
+        { const _h = hx(cached, messages, typeof _intent !== 'undefined' ? _intent : null); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
         send({ type: 'done' });
       });
       return new Response(readable, { status: 200, headers: sseH });
