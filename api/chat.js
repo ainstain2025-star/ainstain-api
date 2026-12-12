@@ -2475,6 +2475,17 @@ async function handlerCore(req) {
   let body;
   try { body = JSON.parse(await req.text()); }
   catch(e) { return new Response(JSON.stringify({ error: 'Invalid body' }), { status: 400, headers: { ...cors, 'Content-Type': 'application/json' } }); }
+  // 2026-12-12: diagnostica SOLO per richieste di test (x-ainstain-test valido): prova a leggere fino a 6 indirizzi e dice cosa torna.
+  if (_isTestReq && Array.isArray(body.debugRead)) {
+    const out = [];
+    for (const u of body.debugRead.slice(0, 6)) {
+      const t0 = Date.now();
+      let r; try { r = await readUrl(String(u), 80000); } catch (e) { r = 'ERR ' + e.message; }
+      const lines = /^Contenuto della pagina/.test(r) ? pickPageLines(r.replace(/^Contenuto della pagina [^\n]*\n/, ''), String(body.debugQuery || '')) : '';
+      out.push({ url: u, ms: Date.now() - t0, len: r.length, head: r.slice(0, 160), righe: lines.slice(0, 500) });
+    }
+    return new Response(JSON.stringify(out), { status: 200, headers: { ...cors, 'Content-Type': 'application/json' } });
+  }
   try {
     _info.test = typeof body.test === 'string' ? body.test.slice(0, 20) : '';
     _info.mode = (body.multiMode ? 'multi' : '') + (body.agentMode ? 'agente' : '') + (body.noWeb ? 'solo-doc' : '') + (body.webSearch ? '+web' : '') || 'chat';
