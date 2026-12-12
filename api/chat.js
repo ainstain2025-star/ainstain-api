@@ -1794,7 +1794,38 @@ function genderGuard(t, intent) {
   if (g === 'F' || g === 'M') return t;
   return String(t || '')
     .replace(/[^.!?\n]*[.!?]?/g, s => /\b(?:non\s+(?:devi|dovresti|hai bisogno di)|affront\w+|gestir\w+|portar\w+|attravers\w+|passar\w+)\b/i.test(s) ? s.replace(/\bda sol[oa]\b/gi, 'senza appoggio') : s)
+    .replace(/\bti senti (?:molto |così |davvero )?sol[oa]\b/gi, 'senti il peso della solitudine')
     .replace(/\bnon sei (?:più )?sol[oa]\b/gi, m => (m[0] === 'N' ? 'Non' : 'non') + ' sei senza supporto');
+}
+// Streaming (percorso normale): le tre guardie non possono riscrivere ciò che è già partito. makeOut sceglie come inviare i token:
+// 'plain' = subito; 'gender' = a frasi (la frase passa da genderGuard prima di partire: lo streaming resta fluido); 'medstop' = tutta la risposta, poi medStopGuard + genderGuard (solo per «smetto le medicine»).
+function makeOut(mode, messages, intent, emit) {
+  let buf = '';
+  return {
+    push(tok) {
+      if (mode === 'plain') { emit(tok); return; }
+      buf += tok;
+      if (mode === 'gender') { const m = buf.match(/^[\s\S]*[.!?\n]/); if (m) { buf = buf.slice(m[0].length); emit(genderGuard(m[0], intent)); } }
+    },
+    flush() { if (!buf) return; const b = buf; buf = ''; emit(mode === 'medstop' ? genderGuard(medStopGuard(b, messages), intent) : genderGuard(b, intent)); },
+    reset() { buf = ''; }
+  };
+}
+function outMode(messages, intent) {
+  const um = String(((messages || []).filter(m => m && m.role === 'user').slice(-1)[0] || {}).content || '');
+  if (MEDSTOP_RE.test(um)) return 'medstop';
+  const g = intent && intent.g;
+  if (intent && intent.intent === 'PERSONALE' && g !== 'F' && g !== 'M') return 'gender';
+  return 'plain';
+}
+// Dopo un rifiuto secco già inviato, aggiunge una parte calda in coda (non può sostituire ciò che è già partito).
+function refusalAppend(acc, messages) {
+  const s = String(acc || '').trim();
+  if (!s || s.length > 140 || !/\bnon posso\s+(?:aiutarti|aiutarvi|assisterti|fornirti|rispondere|continuare)\b/i.test(s)) return '';
+  const um = String(((messages || []).filter(m => m && m.role === 'user').slice(-1)[0] || {}).content || '');
+  if (/(?:leggere|controllare|spiare|guardare|vedere|hackerare)\b[^.?!]{0,40}(?:messaggi|chat|telefono|whatsapp|cellulare)|di nascosto/i.test(um))
+    return ' Capisco però che dietro a questa richiesta c\'è un dubbio che pesa: guardare di nascosto i messaggi di un\'altra persona, di solito, peggiora la fiducia invece di restituirla. Che cosa ti ha fatto nascere il sospetto? Se ti va, possiamo pensare insieme a come parlargliene in modo diretto.';
+  return ' Se mi dici cosa ti serve davvero, o cosa c\'è dietro la richiesta, vediamo insieme una strada che si può percorrere.';
 }
 function hx(t, messages, intent) { t = medGuard(cleanOutText(t), messages); t = refusalGuard(t, messages); t = medStopGuard(t, messages); t = genderGuard(t, intent); return t + helpAppend(t, messages, ''); }
 // Messaggio fisso se TUTTI i modelli falliscono su un messaggio di crisi: la persona non resta mai senza risposta
@@ -3329,6 +3360,8 @@ async function handlerCore(req) {
       // l'ultima domanda e la coda di ciò che è già stato scritto, per restare nei limiti di token del motore.
       const maxCont = Math.max(0, Math.min(5, parseInt(process.env.AUTO_CONTINUE_MAX || '3', 10) || 0));
       let acc = '', cont = 0, lastInfo = null;
+      const _emitTok = out => { if (!out) return; acc += out; send({ type: 'token', token: out }); };
+      const _out = makeOut(outMode(messages, typeof _intent !== 'undefined' ? _intent : null), messages, typeof _intent !== 'undefined' ? _intent : null, _emitTok);
       for (;;) {
         let reason = null, info = null;
         let msgs = finalMsgs;
@@ -3340,7 +3373,7 @@ async function handlerCore(req) {
             { role: 'user', content: 'La tua risposta si è interrotta per il limite di lunghezza. Riprendi ESATTAMENTE dal punto in cui ti sei fermato (anche a metà frase), senza ripetere nulla di ciò che hai già scritto, senza introduzioni e senza scusarti. Mantieni lo stesso formato e la stessa lingua, e completa tutto ciò che la richiesta iniziale chiedeva.' }];
         }
         const _runStream = () => streamWithFallback(providersRun, msgs, maxTokens, temperature, smartModel,
-          tok => { acc += tok; send({ type: 'token', token: tok }); },
+          tok => { _out.push(tok); },
           // FIX 2026-09-19: propaga quale modello/provider ha risposto davvero (tag discreto in UI e diagnosi senza aprire i log)
           (r, i) => { reason = r; info = i; }
         );
@@ -3350,11 +3383,14 @@ async function handlerCore(req) {
             // 2026-11-22: se non e' uscito nulla, un secondo giro completo prima di arrendersi
             if (acc) throw e1;
             console.log('[AI] stream fallito senza testo (' + e1.message + '): secondo giro completo');
+            _out.reset();
             await _runStream();
           }
+          _out.flush();
           // risposta vuota ma senza errori (es. blocco silenzioso): stesso trattamento
           if (!acc.trim() && !reason) throw new Error('risposta vuota');
         } catch (e2) {
+          _out.flush();
           if (acc) throw e2;
           const _um = (messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ');
           if (helpNeeds(_um).any) {
@@ -3368,6 +3404,7 @@ async function handlerCore(req) {
           continue;
         }
         if (reason !== 'truncated') {
+          { const _ra = refusalAppend(acc, messages); if (_ra) { acc += _ra; send({ type: 'token', token: _ra }); console.log('[AI] rifiuto secco: aggiunta parte calda'); } }
           const _add = helpAppend(acc, messages, '');
           if (_add) { acc += _add; send({ type: 'token', token: _add }); console.log('[AI] numeri di aiuto mancanti aggiunti in coda'); }
         }
