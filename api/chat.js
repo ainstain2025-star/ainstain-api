@@ -2711,7 +2711,7 @@ async function handlerCore(req) {
       // Traduzioni, correzioni e riscritture lavorano sul testo dato: niente web, salvo richiesta esplicita (notizie, meteo, prezzo…).
       const _textTask = /^\s*(?:per favore\s+|puoi\s+|potresti\s+)?(?:traduci|tradurre|correggi|riscrivi|riassumi|parafrasa|rielabora|migliora questa|controlla questa)\b/i.test(String(userText || '')) && !EXPLICIT_WEB_RE.test(String(userText || ''));
       needsWeb = _textTask ? false : (forceWeb && !_personalMsg && (!_sofiaP || EXPLICIT_WEB_RE.test(String(userText || '')))) ||
-        (_sofiaP ? SOFIA_WEB_RE.test(String(webQuery || userText || '')) : WEB_TRIGGERS.some(re => re.test(searchText))));
+        (_sofiaP ? SOFIA_WEB_RE.test(String(webQuery || userText || '')) : WEB_TRIGGERS.some(re => re.test(searchText)));
       if (!needsWeb && !_textTask && !_sofiaP && !_personalMsg && body.stream !== false) needsWeb = await classifyNeedsFreshData(searchText, providers);
     }
   }
