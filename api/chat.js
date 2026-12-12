@@ -35,7 +35,16 @@ const PROVIDER_CHAIN = [
   // Se uno risponde 429/503/errore, il codice passa al successivo senza mostrare nulla all'utente.
   // SambaNova DISATTIVATA 2026-12-03: provtest in produzione risponde 402 "A payment method is required" (il piano gratuito non basta piu'). Riattivare solo se torna gratuito.
   // { name: 'SambaNova',  url: 'https://api.sambanova.ai/v1/chat/completions',                         model: 'DeepSeek-V3.1',                              keyEnv: 'SAMBANOVA_API_KEY', noDocs: true },
-  { name: 'Mistral',    url: 'https://api.mistral.ai/v1/chat/completions',                           model: 'mistral-small-latest',                       keyEnv: 'MISTRAL_API_KEY',   noDocs: true, exImg: true },
+  // MISTRAL TOLTO DALLA CATENA 2026-12-12: il piano gratuito non include l'uso dell'API (402) o solo modelli piccoli, e in modalita' gratuita puo' addestrare sui contenuti.
+  // Sostituito da tre fornitori EUROPEI gratuiti (verificati il 2026-12-12):
+  // 1) OVHcloud AI Endpoints (Francia), tier anonimo SENZA chiave: 2 richieste/minuto per IP e per modello, "dati mai usati per addestrare" (ovhcloud.com/public-cloud/free-ai-api).
+  //    Ogni modello ha il proprio contatore: due modelli = due serbatoi. Provati dal vivo (italiano OK, 1-2 s). I modelli "ragionanti" (gpt-oss, Qwen) non si usano: il ragionamento consuma i token.
+  { name: 'OVH-Llama',    url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: 'Meta-Llama-3_3-70B-Instruct', keyless: true, noDocs: true },
+  { name: 'OVH-DeepSeek', url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: 'DeepSeek-V4.1-Flash-1017',    keyless: true, noDocs: true },
+  // 2) AxForge (Irlanda, server a Stoccolma): 3M token ogni 30 giorni dopo verifica carta (nulla addebitato). SPENTO finche' non esiste AXFORGE_API_KEY su Vercel. Modello cambiabile con AXFORGE_MODEL.
+  { name: 'AxForge',      url: 'https://api.axforge.ai/v1/chat/completions',                         model: 'qwen3.8-27b',                 keyEnv: 'AXFORGE_API_KEY', noDocs: true },
+  // 3) Scaleway Generative APIs (Francia, Parigi): 1.000.000 di token gratuiti per nuovo cliente. SPENTO finche' non esiste SCALEWAY_API_KEY su Vercel. Modello cambiabile con SCALEWAY_MODEL.
+  { name: 'Scaleway',     url: 'https://api.scaleway.ai/v1/chat/completions',                        model: 'llama-3.3-70b-instruct',      keyEnv: 'SCALEWAY_API_KEY', noDocs: true },
   { name: 'Gemini',     url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-3.8-flash',                       keyEnv: 'GEMINI_API_KEY',    noDocs: true },
   { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions',         model: 'openrouter/free',                            keyEnv: 'OPENROUTER_API_KEY', extraHeaders: { 'HTTP-Referer': 'https://ainstain.site', 'X-Title': 'AInstAIn' } },
   // Z.AI / GLM (aggiunto 2026-12-03) — ultima riserva prima di Cloudflare. Modelli "Free" nella pagina prezzi ufficiale (docs.z.ai/guides/overview/pricing): GLM-4.7-Flash, GLM-4.5-Flash.
@@ -1050,11 +1059,13 @@ async function tavilySearch(query, apiKey) {
   return res;
 }
 
+// 2026-12-12: provider senza chiave (OVHcloud AI Endpoints, tier anonimo): niente intestazione Authorization.
+function authHdr(p) { return p.apiKey && p.apiKey !== 'KEYLESS' ? { 'Authorization': 'Bearer ' + p.apiKey } : {}; }
 function getProviders(env) {
   return PROVIDER_CHAIN
     .map(p => ({
       ...p,
-      apiKey: env[p.keyEnv],
+      apiKey: p.keyless ? 'KEYLESS' : env[p.keyEnv],
       url: p.needEnv ? p.url.replace('{ACCOUNT}', encodeURIComponent(env[p.needEnv] || '')) : p.url,
       model: (p.name !== 'Groq' && env[p.name.toUpperCase() + '_MODEL']) ? env[p.name.toUpperCase() + '_MODEL'] : p.model
     }))
@@ -1302,7 +1313,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
     try {
       const res = await fetch(p.url, {
         method: 'POST',
-        headers: { 'Authorization': 'Bearer ' + p.apiKey, 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
+        headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
         body: JSON.stringify({ model: useModel, messages: fit.messages, max_tokens: fit.maxTokens, temperature, stream: false, ...(p.extraBody || {}) }),
         signal: AbortSignal.timeout(25000),
       });
@@ -1334,7 +1345,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
             console.log('[AI] auto-riparazione: ritento con "' + retryModel + '"');
             const retryRes = await fetch(p.url, {
               method: 'POST',
-              headers: { 'Authorization': 'Bearer ' + p.apiKey, 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
+              headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
               body: JSON.stringify({ model: retryModel, messages: fit.messages, max_tokens: fit.maxTokens, temperature, stream: false }),
             });
             if (retryRes.ok) {
@@ -1366,7 +1377,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
           try {
             const retryRes2 = await fetch(p.url, {
               method: 'POST',
-              headers: { 'Authorization': 'Bearer ' + p.apiKey, 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
+              headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
               body: JSON.stringify({ model: useModel, messages: fit.messages, max_tokens: fit.maxTokens, temperature, stream: false }),
         signal: AbortSignal.timeout(25000),
             });
@@ -1430,7 +1441,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
     try {
       let res = await fetch(p.url, {
         method: 'POST',
-        headers: { 'Authorization': 'Bearer ' + p.apiKey, 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
+        headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
         body: JSON.stringify({ model: useModel, messages: _exImgHere ? mistralImgMsgs(fit.messages) : fit.messages, max_tokens: fit.maxTokens, temperature, stream: true, ...(p.extraBody || {}) }),
       });
       if (res.status === 429 || res.status === 503) { let _m = ''; try { _m = (await res.text()).replace(/\s+/g, ' ').slice(0, 160); } catch {} console.log('[AI] ' + p.name + ' rate limited, next... ' + _m); why.push(p.name + ' sovraccarico (' + res.status + ')' + (_m ? ' ' + _m : '')); continue; }
@@ -1454,7 +1465,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
             console.log('[AI] auto-riparazione (stream): ritento con "' + retryModel + '"');
             const retryRes = await fetch(p.url, {
               method: 'POST',
-              headers: { 'Authorization': 'Bearer ' + p.apiKey, 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
+              headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
               body: JSON.stringify({ model: retryModel, messages: fit.messages, max_tokens: fit.maxTokens, temperature, stream: true }),
             });
             if (retryRes.ok) {
@@ -2501,6 +2512,12 @@ async function handlerCore(req) {
     providers = providers.filter(p => p.name !== 'Groq' && p.name !== 'Cloudflare');
     if (!providers.length) return new Response(JSON.stringify({ error: 'Nessun provider riservato ai test configurato' }), { status: 503, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
+  // 2026-12-12: solo per le prove (stessa intestazione di test): x-ainstain-solo: <nome provider> usa SOLO quel provider (es. OVH-Llama, AxForge, Scaleway).
+  if (_isTestReq && req.headers.get('x-ainstain-solo')) {
+    const _solo = req.headers.get('x-ainstain-solo');
+    providers = providers.filter(p => p.name === _solo);
+    if (!providers.length) return new Response(JSON.stringify({ error: 'Provider di prova non attivo: ' + _solo }), { status: 503, headers: { ...cors, 'Content-Type': 'application/json' } });
+  }
   const userText   = getLastUserText(messages);
   // ── 2026-10-20: tetto Agente (solo Premium, per utente al giorno) ──
   if (agentMode && !_svc && folderResume) {
@@ -3342,7 +3359,7 @@ async function handlerCore(req) {
       // poi un calcolatore vero scrive il risultato numerico e il modello deve coincidere.
       let providersRun = providers;
       if (PHYS_RE.test(String(userText || '')) && /\d/.test(String(userText || '')) && !messagesHaveImage(messages)) {
-        const RANK = { Groq: 0, Cloudflare: 1, SambaNova: 2, Mistral: 3, OpenRouter: 4, Gemini: 5 };
+        const RANK = { Groq: 0, Cloudflare: 1, SambaNova: 2, 'OVH-Llama': 3, 'OVH-DeepSeek': 3, AxForge: 3, Scaleway: 3, OpenRouter: 4, Gemini: 5 };
         providersRun = providers.map(p => p.name === 'Groq' ? { ...p, extraBody: { ...(p.extraBody || {}), reasoning_effort: 'high' } } : p)
           .sort((a, b) => (RANK[a.name] ?? 9) - (RANK[b.name] ?? 9));
         const calc = await Promise.race([calcPrepass(providersRun, userText, smartModel), new Promise(r => setTimeout(() => r(null), 7000))]); // al massimo 7 s di attesa per il calcolatore
