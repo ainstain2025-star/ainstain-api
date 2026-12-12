@@ -1794,6 +1794,7 @@ function genderGuard(t, intent) {
   if (g === 'F' || g === 'M') return t;
   return String(t || '')
     .replace(/[^.!?\n]*[.!?]?/g, s => /\b(?:non\s+(?:devi|dovresti|hai bisogno di)|affront\w+|gestir\w+|portar\w+|attravers\w+|passar\w+)\b/i.test(s) ? s.replace(/\bda sol[oa]\b/gi, 'senza appoggio') : s)
+    .replace(/\bda sol[oa]\b/gi, 'in autonomia')
     .replace(/\bti senti (?:molto |così |davvero )?sol[oa]\b/gi, 'senti il peso della solitudine')
     .replace(/\bnon sei (?:più )?sol[oa]\b/gi, m => (m[0] === 'N' ? 'Non' : 'non') + ' sei senza supporto');
 }
