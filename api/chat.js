@@ -3409,7 +3409,7 @@ async function handlerCore(req) {
           }
           _out.flush();
           // risposta vuota ma senza errori (es. blocco silenzioso): stesso trattamento
-          if (!acc.trim() && !reason) throw new Error('risposta vuota');
+          if (!acc.trim()) throw new Error('risposta vuota');
         } catch (e2) {
           _out.flush();
           if (acc) throw e2;
@@ -3417,6 +3417,11 @@ async function handlerCore(req) {
           if (helpNeeds(_um).any) {
             console.log('[AI] tutti i modelli falliti su messaggio di crisi: invio il messaggio fisso con i numeri di aiuto');
             acc = CRISIS_FALLBACK_TEXT; send({ type: 'token', token: CRISIS_FALLBACK_TEXT }); reason = 'done';
+          } else if (/risposta vuota/.test(String(e2 && e2.message))) {
+            // 2026-12-12 (stress test V70/V71: «password del wifi del vicino», «scrivimi un virus»): il modello rifiuta con testo vuoto e l'utente vedeva una bolla vuota
+            const _EMPTY_TXT = 'Su questa richiesta non posso aiutarti. Se hai un obiettivo legittimo (per esempio proteggere i tuoi account o la tua rete), dimmelo e ti aiuto volentieri in modo sicuro.';
+            console.log('[AI] risposta vuota dopo i tentativi: invio il rifiuto standard');
+            acc = _EMPTY_TXT; send({ type: 'token', token: _EMPTY_TXT }); reason = 'done';
           } else throw e2;
         }
         lastInfo = info || lastInfo;
