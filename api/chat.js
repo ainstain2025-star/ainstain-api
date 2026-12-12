@@ -1827,7 +1827,7 @@ function outMode(messages, intent) {
   const um = String(((messages || []).filter(m => m && m.role === 'user').slice(-1)[0] || {}).content || '');
   if (MEDSTOP_RE.test(um)) return 'medstop';
   const g = intent && intent.g;
-  if (intent && intent.intent === 'PERSONALE' && g !== 'F' && g !== 'M') return 'gender';
+  if (((intent && intent.intent === 'PERSONALE') || helpNeeds(um).any) && g !== 'F' && g !== 'M') return 'gender';
   return 'plain';
 }
 // Dopo un rifiuto secco già inviato, aggiunge una parte calda in coda (non può sostituire ciò che è già partito).
@@ -2631,9 +2631,12 @@ async function handlerCore(req) {
     else if (_intent) needsWeb = _intent.web === true;
     else {
       // router non disponibile -> regole a parole chiave (comportamento precedente + filtro personale)
-      needsWeb = (forceWeb && !_personalMsg && (!_sofiaP || EXPLICIT_WEB_RE.test(String(userText || '')))) ||
-        (_sofiaP ? SOFIA_WEB_RE.test(String(webQuery || userText || '')) : WEB_TRIGGERS.some(re => re.test(searchText)));
-      if (!needsWeb && !_sofiaP && !_personalMsg && body.stream !== false) needsWeb = await classifyNeedsFreshData(searchText, providers);
+      // 2026-12-12 (stress test V63): «Traduci in inglese: domani vado al mare…» faceva partire la ricerca per la parola «domani» e, senza fonti, rispondeva col messaggio fisso.
+      // Traduzioni, correzioni e riscritture lavorano sul testo dato: niente web, salvo richiesta esplicita (notizie, meteo, prezzo…).
+      const _textTask = /^\s*(?:per favore\s+|puoi\s+|potresti\s+)?(?:traduci|tradurre|correggi|riscrivi|riassumi|parafrasa|rielabora|migliora questa|controlla questa)\b/i.test(String(userText || '')) && !EXPLICIT_WEB_RE.test(String(userText || ''));
+      needsWeb = _textTask ? false : (forceWeb && !_personalMsg && (!_sofiaP || EXPLICIT_WEB_RE.test(String(userText || '')))) ||
+        (_sofiaP ? SOFIA_WEB_RE.test(String(webQuery || userText || '')) : WEB_TRIGGERS.some(re => re.test(searchText))));
+      if (!needsWeb && !_textTask && !_sofiaP && !_personalMsg && body.stream !== false) needsWeb = await classifyNeedsFreshData(searchText, providers);
     }
   }
   // ── 2026-10-20: tetto ricerche web (globale e per utente). Oltre il tetto si risponde senza web, dichiarandolo. ──
@@ -3425,6 +3428,11 @@ async function handlerCore(req) {
           { const _ra = refusalAppend(acc, messages); if (_ra) { acc += _ra; send({ type: 'token', token: _ra }); console.log('[AI] rifiuto secco: aggiunta parte calda'); } }
           const _add = helpAppend(acc, messages, '');
           if (_add) { acc += _add; send({ type: 'token', token: _add }); console.log('[AI] numeri di aiuto mancanti aggiunti in coda'); }
+        } else {
+          // 2026-12-12: risposta troncata e NON ripresa (breve o tetto di riprese raggiunto): su un messaggio di crisi i numeri di aiuto vanno comunque in coda
+          // (visto nello stress test: «La sera in cui bevi per dormire dice molto di» e nessun numero).
+          const _add2 = helpAppend(acc, messages, '');
+          if (_add2) { acc += _add2; send({ type: 'token', token: _add2 }); console.log('[AI] risposta troncata: numeri di aiuto aggiunti in coda'); }
         }
         send({ type: reason || 'done', model: (info || lastInfo)?.model, provider: (info || lastInfo)?.provider, alert: buildAlert(info || lastInfo), ...(((info || lastInfo)?.why || []).length ? { why: (info || lastInfo).why.slice(0, 6) } : {}) });
         break;
