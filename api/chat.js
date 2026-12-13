@@ -3466,7 +3466,11 @@ async function handlerCore(req) {
         console.log('[compare] ' + _cmp.items.join(' | '));
         const parts = await Promise.all(_cmp.items.map(it => tavilySearch(it + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep).then(x => '=== ' + it + ' ===\n' + x).catch(() => '')));
         r = parts.filter(Boolean).join('\n\n');
-        if (r) r += COMPARE_NOTE;
+        if (r) {
+          r += COMPARE_NOTE;
+          const _ol = ({ it: 'italiano', en: 'English', de: 'Deutsch', es: 'español', fr: 'français', ja: '日本語 (Japanese)', ru: 'русский (Russian)', zh: '中文 (Chinese)' })[String(body.outLang || '')];
+          if (_ol && body.outLang !== 'it') r += ' LINGUA OBBLIGATORIA DELLA RISPOSTA: ' + _ol + '. Traduci anche le etichette delle righe della tabella, «In breve», «Quale scegliere» e «n.d.» (usa l\'equivalente nella lingua), anche se la richiesta è scritta in italiano.';
+        }
       } else r = await tavilySearch(q, tavilyKey, _diagDeep);
       if (r) {
         const today = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
