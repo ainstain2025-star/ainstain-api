@@ -1090,6 +1090,19 @@ function detectCompare(text) {
   if (!productish) return null;
   return { items };
 }
+
+// 2026-12-13: nome secco di un prodotto («Samsung Galaxy A27») = richiesta di scheda prodotto: si leggono le pagine e si risponde con prezzo, specifiche e alternative.
+const PRODUCT_BRAND_RE = /\b(samsung|galaxy|iphone|apple|xiaomi|redmi|poco|pixel|google|oneplus|motorola|moto g|honor|nothing|huawei|oppo|realme|vivo|sony|bravia|lg|oled|tcl|hisense|philips|panasonic|playstation|xbox|nintendo|switch|macbook|ipad|airpods|dyson|kindle|garmin|fitbit|fiat|toyota|renault|peugeot|citroen|volkswagen|vw|audi|bmw|mercedes|dacia|jeep|tesla|byd|hyundai|kia|skoda|seat|suzuki|honda|yamaha|kawasaki|ducati|triumph|vespa|piaggio|benelli|ktm|nike|adidas|puma|zara|mango|uniqlo|levis|north face|moncler)\b/i;
+function detectProductName(text) {
+  const t = String(text || '').replace(/---[\s\S]*?---/g, '').replace(/\s+/g, ' ').trim();
+  if (t.length < 4 || t.length > 60 || /[?!]/.test(t)) return null;
+  const w = t.split(' ');
+  if (w.length > 6) return null;
+  if (!PRODUCT_BRAND_RE.test(t) || !/\d/.test(t)) return null;
+  if (/\b(come|perch[eé]|quando|dove|chi|cosa|che|come mai|how|why|what|when|where|who|wie|warum|was|pourquoi|comment|por qu[eé]|c[oó]mo)\b/i.test(t)) return null;
+  return t;
+}
+const PRODUCT_NOTE = '\n\nMODALITÀ SCHEDA PRODOTTO: la richiesta è il nome di un prodotto. Rispondi con una scheda: 1) una riga di presentazione; 2) Prezzo (con negozio e data di lettura, se nei risultati); 3) UNA tabella Markdown a due colonne «Voce | Dato» con le caratteristiche principali adatte alla categoria (per uno smartphone: display, processore, RAM e memoria, batteria e ricarica, fotocamere, peso, sistema e aggiornamenti; per altre categorie le voci equivalenti); 4) Punti di forza e Punti deboli; 5) due o tre alternative simili da confrontare. Usa SOLO i dati dei risultati e delle PAGINE LETTE; se un dato manca scrivi «n.d.», mai a memoria. Chiudi con le fonti lette.';
 const COMPARE_NOTE = '\n\nMODALITÀ COMPARAZIONE (come le schede di confronto di un sito di recensioni): rispondi con UNA tabella Markdown con una colonna per ogni prodotto e una riga per ogni voce, le voci dipendono dalla categoria. Sempre prima: Prezzo (con negozio e data di lettura). Smartphone: Display, Processore, RAM e memoria, Batteria e ricarica, Fotocamere, Peso e dimensioni, Sistema e aggiornamenti. TV: Diagonale e pannello, Risoluzione e frequenza, Luminosità e HDR, Processore e sistema smart, Audio, Porte HDMI, Consumi. Auto: Alimentazione e motore, Potenza, Consumi o autonomia, Dimensioni e bagagliaio, Sicurezza, Dotazioni, Costo di gestione. Moto e scooter: Motore e cilindrata, Potenza e coppia, Peso e altezza sella, Consumi, Freni ed elettronica, Serbatoio. Abbigliamento e scarpe: Materiali, Taglie e vestibilità, Cura e lavaggio, Stile e occasioni d\'uso. Altre categorie: scegli tu 6-8 voci adatte. In ogni caso chiudi le righe con Punti di forza e Punti deboli. Non usare voci da smartphone per prodotti che non lo sono. Usa SOLO ciò che compare nei risultati e nelle PAGINE LETTE; se un dato non c\'è scrivi «n.d.», mai a memoria e mai un valore stimato. Dopo la tabella: «In breve» (2-3 frasi su chi vince in cosa) e «Quale scegliere» per due o tre profili (chi fotografa, chi vuole l\'autonomia, chi risparmia). Chiudi con le fonti lette (sito e data) e ricorda di verificare prezzo e disponibilità sul negozio. Niente emoji. Scrivi TUTTA la risposta, etichette della tabella comprese, nella lingua indicata dal messaggio di sistema o, in mancanza, nella lingua dell\'utente.';
 
 
@@ -3457,7 +3470,8 @@ async function handlerCore(req) {
   let webCtx = '';
   const _diagDeep = [];
   const _cmp = (_canWeb && !_personalMsg) ? detectCompare(userText) : null;
-  const shouldSearch = needsWeb || !!_cmp;
+  const _prod = (!_cmp && _canWeb && !_personalMsg) ? detectProductName(userText) : null;
+  const shouldSearch = needsWeb || !!_cmp || !!_prod;
   if (shouldSearch) {
     try {
       const q = searchText.replace(/---[\s\S]*?---/g, '').trim().slice(0, 200);
@@ -3471,6 +3485,10 @@ async function handlerCore(req) {
           const _ol = ({ it: 'italiano', en: 'English', de: 'Deutsch', es: 'español', fr: 'français', ja: '日本語 (Japanese)', ru: 'русский (Russian)', zh: '中文 (Chinese)' })[String(body.outLang || '')];
           if (_ol && body.outLang !== 'it') r += ' LINGUA OBBLIGATORIA DELLA RISPOSTA: ' + _ol + '. Traduci anche le etichette delle righe della tabella, «In breve», «Quale scegliere» e «n.d.» (usa l\'equivalente nella lingua), anche se la richiesta è scritta in italiano.';
         }
+      } else if (_prod) {
+        console.log('[prodotto] ' + _prod);
+        r = await tavilySearch(_prod + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep);
+        if (r) r += PRODUCT_NOTE;
       } else r = await tavilySearch(q, tavilyKey, _diagDeep);
       if (r) {
         const today = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
@@ -3599,7 +3617,7 @@ async function handlerCore(req) {
           if (_add2) { acc += _add2; send({ type: 'token', token: _add2 }); console.log('[AI] risposta troncata: numeri di aiuto aggiunti in coda'); }
         }
         if (reason !== 'truncated' && webCtx && !body.noOffer) {
-          const _of = shoppingOffer(userText);
+          const _of = shoppingOffer(userText) || (detectProductName(userText) ? shoppingOffer('prezzo ' + userText) : '');
           if (_of) { acc += _of; send({ type: 'token', token: _of }); console.log('[AI] offerta AInstAIn confronta per te'); }
         }
         send({ type: reason || 'done', model: (info || lastInfo)?.model, provider: (info || lastInfo)?.provider, alert: buildAlert(info || lastInfo), ...(((info || lastInfo)?.why || []).length ? { why: (info || lastInfo).why.slice(0, 6) } : {}) });
