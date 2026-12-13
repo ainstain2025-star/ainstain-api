@@ -1110,7 +1110,7 @@ const COMPARE_NOTE = '\n\nMODALITÀ COMPARAZIONE (come le schede di confronto di
 // 2026-12-13 (richiesta di VinDimax): nelle ricerche di shopping si offre sempre «AInstAIn confronta per te» (pagina confronta.html, 8 lingue).
 const SHOP_ASK_RE = /\b(prezz\w*|quanto costa|costa|costano|offert\w*|sconto|sconti|acquist\w*|compra\w*|conviene|miglior\w*|confront\w*|compar\w*|regal\w*|price|prices|cost|buy|best|cheap\w*|deal|deals|compare|preis|kaufen|beste\w*|günstig\w*|prix|acheter|meilleur\w*|précio|precio|comprar|mejor\w*|barato|цена|цены|купить|лучш\w+|сравн\w+)\b|价格|多少钱|购买|比较|最好|価格|買う|比較|おすすめ|安い/i;
 const SHOP_ITEM_RE = /\d|\b(smartphone|phone|telefon\w*|cellulare|cellulari|tv|televisor\w*|television|fernseher|auto|car|cars|voiture|coche|moto|motorbike|scooter|bike|scarpe|sneakers?|shoes|giacca|jacket|vestit\w*|dress|jeans|cappotto|coat|piumino|laptop|notebook|portatile|tablet|cuffie|headphones|auricolari|earbuds|smartwatch|orologio|aspirapolvere|vacuum|lavatrice|frigorifero|fotocamera|camera|monitor|console|playstation|xbox|iphone|galaxy|pixel|xiaomi|hose|schuhe|kleid|chaussures|robe|zapatillas|vestido|телефон\w*|телевизор\w*|кроссовк\w*|手机|电视|汽车|摩托|鞋|スマホ|テレビ|車|バイク|靴)\b|手机|电视|汽车|摩托|鞋|スマホ|テレビ|バイク|靴/i;
-const OFFER_URL = 'https://ainstain.site/confronta.html';
+const OFFER_URL = 'https://ainstain.site/#ainstain-confronta';
 const OFFER_TXT = {
   it: 'Vuoi vedere i prodotti affiancati, con prezzi e schede lette dai siti? Prova AInstAIn confronta per te: ',
   en: 'Want to see the products side by side, with prices and specs read from the sites? Try AInstAIn compares for you: ',
@@ -1127,7 +1127,7 @@ function offerLangOf(t) {
   if ((t.match(/[一-鿿]/g) || []).length >= 2) return 'zh';
   if ((t.match(/[Ѐ-ӿ]/g) || []).length >= 3) return 'ru';
   const w = t.toLowerCase().match(/[a-zàâäçéèêëîïíìôöòóùûüúñß']+/g) || [];
-  const KW = { en: /^(the|what|is|are|best|buy|how|much|price|compare|cheap|and|vs|for|which)$/, de: /^(der|die|das|und|ist|wie|viel|beste|kaufen|preis|welche|für|ein|eine|günstig)$/, es: /^(el|la|los|las|es|cuál|cuánto|mejor|comprar|precio|y|para|un|una|barato)$/, fr: /^(le|la|les|est|quel|combien|meilleur|acheter|prix|et|pour|un|une)$/, it: /^(il|lo|la|le|è|quanto|costa|miglior\w*|comprare|prezzo|e|per|un|una|conviene|quale)$/ };
+  const KW = { en: /^(the|what|is|are|best|buy|how|much|price|compare|cheap|and|vs|for|which|mode|comparison|compares|you)$/, de: /^(der|die|das|und|ist|wie|viel|beste|kaufen|preis|welche|für|ein|eine|günstig|vergleichsmodus|vergleicht|dich|produktvergleich)$/, es: /^(el|la|los|las|es|cuál|cuánto|mejor|comprar|precio|y|para|un|una|barato|modo|comparación|comparacion|compara|por|ti)$/, fr: /^(le|la|les|est|quel|combien|meilleur|acheter|prix|et|pour|un|une|mode|comparaison|compare|vous)$/, it: /^(il|lo|la|le|è|quanto|costa|miglior\w*|comprare|prezzo|e|per|un|una|conviene|quale)$/ };
   const sc = { it: 0, en: 0, de: 0, es: 0, fr: 0 };
   for (const x of w) for (const k in KW) if (KW[k].test(x)) sc[k]++;
   return Object.keys(sc).sort((a, b) => sc[b] - sc[a])[0] || 'it';
@@ -2169,7 +2169,12 @@ function navDetectLang(messages) {
   const m = sys && typeof sys.content === 'string' ? sys.content.match(/detected:\s*([A-Za-z]+)/) : null;
   return m ? m[1].toLowerCase() : 'italian';
 }
+// 2026-12-13: richiesta ESPLICITA della modalità confronto (in qualunque punto della chat e in 8 lingue): risposta fissa con il link che apre il pannello.
+const CONF_REQ_RE = /(modalit[àa]\s+(di\s+)?(confront|comparaz)|confronta per te|confronto prodotti|(apri|attiva|avvia|usa)\s+(il\s+)?(confronto|comparatore)|comparatore|compare mode|comparison mode|compares for you|product comparison|modo (de )?comparaci|compara por ti|mode (de )?comparaison|compare pour vous|vergleichsmodus|vergleicht für dich|produktvergleich|比较模式|为你比较|比較モード|比較して|режим сравнения|сравнит для вас)/i;
 function navFastReply(userText, messages) {
+  if (userText && userText.length <= 80 && CONF_REQ_RE.test(userText)) {
+    return (OFFER_TXT[offerLangOf(userText)] || OFFER_TXT.it) + OFFER_URL;
+  }
   if (!userText || userText.length > 60) return null;
   const nonSys = (messages || []).filter(m => m.role !== 'system');
   if (nonSys.length > 3) return null; // solo all'inizio della conversazione: a metà chat non si dirotta
