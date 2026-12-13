@@ -1092,13 +1092,14 @@ function detectCompare(text) {
 }
 
 // 2026-12-13: nome secco di un prodotto («Samsung Galaxy A27») = richiesta di scheda prodotto: si leggono le pagine e si risponde con prezzo, specifiche e alternative.
-const PRODUCT_BRAND_RE = /\b(samsung|galaxy|iphone|apple|xiaomi|redmi|poco|pixel|google|oneplus|motorola|moto g|honor|nothing|huawei|oppo|realme|vivo|sony|bravia|lg|oled|tcl|hisense|philips|panasonic|playstation|xbox|nintendo|switch|macbook|ipad|airpods|dyson|kindle|garmin|fitbit|fiat|toyota|renault|peugeot|citroen|volkswagen|vw|audi|bmw|mercedes|dacia|jeep|tesla|byd|hyundai|kia|skoda|seat|suzuki|honda|yamaha|kawasaki|ducati|triumph|vespa|piaggio|benelli|ktm|nike|adidas|puma|zara|mango|uniqlo|levis|north face|moncler)\b/i;
+const PRODUCT_BRAND_RE = /\b(samsung|galaxy|iphone|xiaomi|redmi|pixel|oneplus|motorola|moto g|huawei|oppo|realme|sony|bravia|lg|oled|tcl|hisense|philips|panasonic|playstation|xbox|macbook|ipad|airpods|dyson|kindle|garmin|fitbit|fiat|toyota|renault|peugeot|citroen|volkswagen|vw|audi|bmw|mercedes|dacia|jeep|tesla|byd|hyundai|skoda|suzuki|honda|yamaha|kawasaki|ducati|triumph|vespa|piaggio|benelli|ktm|nike|adidas|zara|uniqlo|levis|north face|moncler)\b/i;
 function detectProductName(text) {
   const t = String(text || '').replace(/---[\s\S]*?---/g, '').replace(/\s+/g, ' ').trim();
   if (t.length < 4 || t.length > 60 || /[?!]/.test(t)) return null;
   const w = t.split(' ');
   if (w.length > 6) return null;
-  if (!PRODUCT_BRAND_RE.test(t) || !/\d/.test(t)) return null;
+  if (!PRODUCT_BRAND_RE.test(t)) return null;
+  if (!/\d/.test(t) && (w.length < 2 || w.length > 4)) return null;
   if (/\b(come|perch[eé]|quando|dove|chi|cosa|che|come mai|how|why|what|when|where|who|wie|warum|was|pourquoi|comment|por qu[eé]|c[oó]mo)\b/i.test(t)) return null;
   return t;
 }
@@ -2801,7 +2802,7 @@ async function handlerCore(req) {
   }
   // ── 2026-10-20: tetto ricerche web (globale e per utente). Oltre il tetto si risponde senza web, dichiarandolo. ──
   let webCapNote = '';
-  if (needsWeb) {
+  if (needsWeb && !_isTestReq) {   // 2026-12-13: le richieste di test non consumano ne' subiscono il tetto (i giri di prova venivano declassati ai motori senza chiave)
     const nG = await bumpDaily('ainstain:cap:web:' + dayKey());
     const nU = nG ? await bumpDaily('ainstain:cap:webip:' + dayKey() + ':' + clientIp) : 0;
     if ((nG && nG > CAP_WEB_GLOBAL()) || (nU && nU > CAP_WEB_IP())) {
@@ -3472,6 +3473,14 @@ async function handlerCore(req) {
   const _cmp = (_canWeb && !_personalMsg) ? detectCompare(userText) : null;
   const _prod = (!_cmp && _canWeb && !_personalMsg) ? detectProductName(userText) : null;
   const shouldSearch = needsWeb || !!_cmp || !!_prod;
+  // 2026-12-13: confronto e scheda prodotto forzano la ricerca anche senza che il router la chieda: contano comunque nel tetto per utente (protegge i crediti Tavily/Extract).
+  if (!needsWeb && (_cmp || _prod) && !_isTestReq) {
+    try {
+      const nG2 = await bumpDaily('ainstain:cap:web:' + dayKey());
+      const nU2 = nG2 ? await bumpDaily('ainstain:cap:webip:' + dayKey() + ':' + clientIp) : 0;
+      if ((nG2 && nG2 > CAP_WEB_GLOBAL()) || (nU2 && nU2 > CAP_WEB_IP())) { tavilyKey = 'KEYLESS'; console.log('[cap] confronto/scheda: tetto raggiunto -> motori senza chiave'); }
+    } catch (e) {}
+  }
   if (shouldSearch) {
     try {
       const q = searchText.replace(/---[\s\S]*?---/g, '').trim().slice(0, 200);
