@@ -3037,6 +3037,8 @@ async function handlerCore(req) {
   // ══════════════════════════════════════════════════════════════════════
   // BRANCH: AGENTE (loop ReAct multi-step — max MAX_REACT_STEPS passi)
   // ══════════════════════════════════════════════════════════════════════
+  // 2026-12-13: nome secco di un prodotto o richiesta di confronto anche con l'Agente attivo -> percorso normale (scheda prodotto / confronto con lettura delle pagine e offerta).
+  if (agentMode && !folderMode && !folderResume && !noWeb && (detectCompare(userText) || detectProductName(userText))) { console.log('[AI] Agente -> percorso scheda prodotto/confronto'); agentMode = false; }
   if (agentMode) {
     const readable = makeSSE(async (send) => {
       const sys = messages.find(m => m.role === 'system');
@@ -3445,6 +3447,7 @@ async function handlerCore(req) {
         }
       }
       if (!folderMode && finalAnswer) { const _pd = ipPlaceDisclosure(req, userText, finalAnswer); if (_pd) finalAnswer = _pd + finalAnswer; }
+      if (!folderMode && finalAnswer && !body.noOffer) { const _of = shoppingOffer(userText); if (_of) finalAnswer += _of; }
       checkDateConsistency(finalAnswer, WEB_TRIGGERS.some(re => re.test(userText)));
       send({ type: 'meta', webSearchUsed: usedWeb, model: lastModelUsed, provider: lastProviderUsed, alert: buildAlert(lastR) });
       { const _h = hx(finalAnswer, messages, typeof _intent !== 'undefined' ? _intent : null); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
