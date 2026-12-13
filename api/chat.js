@@ -1090,8 +1090,40 @@ function detectCompare(text) {
   if (!productish) return null;
   return { items };
 }
-const COMPARE_NOTE = '\n\nMODALITÀ COMPARAZIONE (come le schede di confronto di un sito di recensioni): rispondi con UNA tabella Markdown con una colonna per ogni prodotto e una riga per ogni voce, le voci dipendono dalla categoria. Sempre prima: Prezzo (con negozio e data di lettura). Smartphone: Display, Processore, RAM e memoria, Batteria e ricarica, Fotocamere, Peso e dimensioni, Sistema e aggiornamenti. TV: Diagonale e pannello, Risoluzione e frequenza, Luminosità e HDR, Processore e sistema smart, Audio, Porte HDMI, Consumi. Auto: Alimentazione e motore, Potenza, Consumi o autonomia, Dimensioni e bagagliaio, Sicurezza, Dotazioni, Costo di gestione. Moto e scooter: Motore e cilindrata, Potenza e coppia, Peso e altezza sella, Consumi, Freni ed elettronica, Serbatoio. Abbigliamento e scarpe: Materiali, Taglie e vestibilità, Cura e lavaggio, Stile e occasioni d\'uso. Altre categorie: scegli tu 6-8 voci adatte. In ogni caso chiudi le righe con Punti di forza e Punti deboli. Non usare voci da smartphone per prodotti che non lo sono. Usa SOLO ciò che compare nei risultati e nelle PAGINE LETTE; se un dato non c\'è scrivi «n.d.», mai a memoria e mai un valore stimato. Dopo la tabella: «In breve» (2-3 frasi su chi vince in cosa) e «Quale scegliere» per due o tre profili (chi fotografa, chi vuole l\'autonomia, chi risparmia). Chiudi con le fonti lette (sito e data) e ricorda di verificare prezzo e disponibilità sul negozio. Niente emoji.';
+const COMPARE_NOTE = '\n\nMODALITÀ COMPARAZIONE (come le schede di confronto di un sito di recensioni): rispondi con UNA tabella Markdown con una colonna per ogni prodotto e una riga per ogni voce, le voci dipendono dalla categoria. Sempre prima: Prezzo (con negozio e data di lettura). Smartphone: Display, Processore, RAM e memoria, Batteria e ricarica, Fotocamere, Peso e dimensioni, Sistema e aggiornamenti. TV: Diagonale e pannello, Risoluzione e frequenza, Luminosità e HDR, Processore e sistema smart, Audio, Porte HDMI, Consumi. Auto: Alimentazione e motore, Potenza, Consumi o autonomia, Dimensioni e bagagliaio, Sicurezza, Dotazioni, Costo di gestione. Moto e scooter: Motore e cilindrata, Potenza e coppia, Peso e altezza sella, Consumi, Freni ed elettronica, Serbatoio. Abbigliamento e scarpe: Materiali, Taglie e vestibilità, Cura e lavaggio, Stile e occasioni d\'uso. Altre categorie: scegli tu 6-8 voci adatte. In ogni caso chiudi le righe con Punti di forza e Punti deboli. Non usare voci da smartphone per prodotti che non lo sono. Usa SOLO ciò che compare nei risultati e nelle PAGINE LETTE; se un dato non c\'è scrivi «n.d.», mai a memoria e mai un valore stimato. Dopo la tabella: «In breve» (2-3 frasi su chi vince in cosa) e «Quale scegliere» per due o tre profili (chi fotografa, chi vuole l\'autonomia, chi risparmia). Chiudi con le fonti lette (sito e data) e ricorda di verificare prezzo e disponibilità sul negozio. Niente emoji. Scrivi TUTTA la risposta, etichette della tabella comprese, nella lingua indicata dal messaggio di sistema o, in mancanza, nella lingua dell\'utente.';
 
+
+// 2026-12-13 (richiesta di VinDimax): nelle ricerche di shopping si offre sempre «AInstAIn confronta per te» (pagina confronta.html, 8 lingue).
+const SHOP_ASK_RE = /\b(prezz\w*|quanto costa|costa|costano|offert\w*|sconto|sconti|acquist\w*|compra\w*|conviene|miglior\w*|confront\w*|compar\w*|regal\w*|price|prices|cost|buy|best|cheap\w*|deal|deals|compare|preis|kaufen|beste\w*|günstig\w*|prix|acheter|meilleur\w*|précio|precio|comprar|mejor\w*|barato|цена|цены|купить|лучш\w+|сравн\w+)\b|价格|多少钱|购买|比较|最好|価格|買う|比較|おすすめ|安い/i;
+const SHOP_ITEM_RE = /\d|\b(smartphone|phone|telefon\w*|cellulare|cellulari|tv|televisor\w*|television|fernseher|auto|car|cars|voiture|coche|moto|motorbike|scooter|bike|scarpe|sneakers?|shoes|giacca|jacket|vestit\w*|dress|jeans|cappotto|coat|piumino|laptop|notebook|portatile|tablet|cuffie|headphones|auricolari|earbuds|smartwatch|orologio|aspirapolvere|vacuum|lavatrice|frigorifero|fotocamera|camera|monitor|console|playstation|xbox|iphone|galaxy|pixel|xiaomi|hose|schuhe|kleid|chaussures|robe|zapatillas|vestido|телефон\w*|телевизор\w*|кроссовк\w*|手机|电视|汽车|摩托|鞋|スマホ|テレビ|車|バイク|靴)\b|手机|电视|汽车|摩托|鞋|スマホ|テレビ|バイク|靴/i;
+const OFFER_URL = 'https://ainstain.site/confronta.html';
+const OFFER_TXT = {
+  it: 'Vuoi vedere i prodotti affiancati, con prezzi e schede lette dai siti? Prova AInstAIn confronta per te: ',
+  en: 'Want to see the products side by side, with prices and specs read from the sites? Try AInstAIn compares for you: ',
+  de: 'Möchtest du die Produkte nebeneinander sehen, mit Preisen und Daten von den Seiten? Probiere AInstAIn vergleicht für dich: ',
+  es: '¿Quieres ver los productos lado a lado, con precios y fichas leídos de los sitios? Prueba AInstAIn compara por ti: ',
+  fr: 'Vous voulez voir les produits côte à côte, avec prix et fiches lus sur les sites ? Essayez AInstAIn compare pour vous : ',
+  ja: '価格や仕様をサイトから読み取って並べて比較しますか？ AInstAInがあなたの代わりに比較：',
+  ru: 'Хотите увидеть товары рядом, с ценами и характеристиками, прочитанными на сайтах? Попробуйте «AInstAIn сравнит для вас»: ',
+  zh: '想并排查看商品，并获取从网站读取的价格和规格吗？试试“AInstAIn 为你比较”：',
+};
+function offerLangOf(t) {
+  t = String(t || '');
+  if (/[぀-ヿ]/.test(t)) return 'ja';
+  if ((t.match(/[一-鿿]/g) || []).length >= 2) return 'zh';
+  if ((t.match(/[Ѐ-ӿ]/g) || []).length >= 3) return 'ru';
+  const w = t.toLowerCase().match(/[a-zàâäçéèêëîïíìôöòóùûüúñß']+/g) || [];
+  const KW = { en: /^(the|what|is|are|best|buy|how|much|price|compare|cheap|and|vs|for|which)$/, de: /^(der|die|das|und|ist|wie|viel|beste|kaufen|preis|welche|für|ein|eine|günstig)$/, es: /^(el|la|los|las|es|cuál|cuánto|mejor|comprar|precio|y|para|un|una|barato)$/, fr: /^(le|la|les|est|quel|combien|meilleur|acheter|prix|et|pour|un|une)$/, it: /^(il|lo|la|le|è|quanto|costa|miglior\w*|comprare|prezzo|e|per|un|una|conviene|quale)$/ };
+  const sc = { it: 0, en: 0, de: 0, es: 0, fr: 0 };
+  for (const x of w) for (const k in KW) if (KW[k].test(x)) sc[k]++;
+  return Object.keys(sc).sort((a, b) => sc[b] - sc[a])[0] || 'it';
+}
+function shoppingOffer(userText) {
+  const t = String(userText || '').replace(/---[\s\S]*?---/g, ' ').slice(0, 400);
+  if (!SHOP_ASK_RE.test(t) || !SHOP_ITEM_RE.test(t)) return '';
+  const l = offerLangOf(t);
+  return '\n\n' + (OFFER_TXT[l] || OFFER_TXT.it) + OFFER_URL;
+}
 async function tavilySearch(query, apiKey, diagOut) {
   const _r = await tavilySearchRaw(query, apiKey);
   const m = typeof _r === 'string' ? _r.match(/\n?\[\[DIAG ([\s\S]*?)\]\]/) : null;
@@ -3561,6 +3593,10 @@ async function handlerCore(req) {
           // (visto nello stress test: «La sera in cui bevi per dormire dice molto di» e nessun numero).
           const _add2 = helpAppend(acc, messages, '');
           if (_add2) { acc += _add2; send({ type: 'token', token: _add2 }); console.log('[AI] risposta troncata: numeri di aiuto aggiunti in coda'); }
+        }
+        if (reason !== 'truncated' && webCtx && !body.noOffer) {
+          const _of = shoppingOffer(userText);
+          if (_of) { acc += _of; send({ type: 'token', token: _of }); console.log('[AI] offerta AInstAIn confronta per te'); }
         }
         send({ type: reason || 'done', model: (info || lastInfo)?.model, provider: (info || lastInfo)?.provider, alert: buildAlert(info || lastInfo), ...(((info || lastInfo)?.why || []).length ? { why: (info || lastInfo).why.slice(0, 6) } : {}) });
         break;
