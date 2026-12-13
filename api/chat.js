@@ -3073,6 +3073,7 @@ async function handlerCore(req) {
   // ══════════════════════════════════════════════════════════════════════
   // BRANCH: AGENTE (loop ReAct multi-step — max MAX_REACT_STEPS passi)
   // ══════════════════════════════════════════════════════════════════════
+  let _urlRead = false;
   if (!noWeb && !folderMode && !folderResume && !_svc) {
     const _uu = userUrlsOf(userText);
     if (_uu.length) {
@@ -3081,6 +3082,7 @@ async function handlerCore(req) {
         const _si2 = messages.findIndex(m => m && m.role === 'system');
         if (_si2 !== -1) messages[_si2] = { ...messages[_si2], content: String(messages[_si2].content || '') + _uctx };
         else messages.unshift({ role: 'system', content: _uctx.trim() });
+        _urlRead = true;
         agentMode = false;   // la pagina è già stata letta: risposta diretta, senza far decidere al modello se aprirla
       }
     }
@@ -3577,7 +3579,7 @@ async function handlerCore(req) {
 
   // 2026-10-24: se serviva il web e NESSUN motore ha risposto, non si lascia rispondere il modello a memoria (inventa):
   // messaggio fisso e onesto.
-  if (shouldSearch && !webCtx) {
+  if (shouldSearch && !webCtx && !_urlRead) {
     const _enF = !/^(italian|italiano)$/.test(navDetectLang(messages));
     const _failMsg = _enF
       ? 'I could not reach any search source right now, and this question needs up-to-date information. To avoid giving you old or made-up data I would rather not answer from memory. Please try again in a few minutes.'
