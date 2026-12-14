@@ -832,7 +832,9 @@ async function serperShopping(query, key, diag) {
     const data = await res.json();
     dg('ok ' + (data.shopping || []).length + ' risultati, con prezzo ' + (data.shopping || []).filter(x => x.price).length);
     const num = v => { const m = String(v || '').replace(/\s/g, '').match(/(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d{1,2}))?/); return m ? parseFloat(m[1].replace(/\./g, '') + (m[2] ? '.' + m[2] : '')) : NaN; };
-    let items = (data.shopping || []).filter(x => x.price && isFinite(num(x.price)));
+    const toks = String(query).toLowerCase().replace(/[^a-z0-9àèéìòù ]/g, ' ').split(/\s+/).filter(t => t.length > 1 || /\d/.test(t));
+    const rel = x => { if (!toks.length) return true; const t = String(x.title || '').toLowerCase(); return toks.filter(k => t.includes(k)).length >= Math.ceil(toks.length * 0.7); };
+    let items = (data.shopping || []).filter(x => x.price && isFinite(num(x.price)) && rel(x));
     const sorted = items.map(x => num(x.price)).sort((a, b) => a - b);
     const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
     if (med) items = items.filter(x => num(x.price) >= med * 0.5 && num(x.price) <= med * 1.8);
