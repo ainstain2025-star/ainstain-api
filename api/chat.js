@@ -831,8 +831,13 @@ async function serperShopping(query, key, diag) {
     if (!res.ok) { console.log('[shopping] ' + res.status); dg('HTTP ' + res.status + ' ' + (await res.text().catch(() => '')).slice(0, 120)); return ''; }
     const data = await res.json();
     dg('ok ' + (data.shopping || []).length + ' risultati, con prezzo ' + (data.shopping || []).filter(x => x.price).length);
-    const rows = (data.shopping || []).filter(x => x.price).slice(0, 6).map(x => '- ' + decEnt(x.title) + ' | ' + x.price + (x.source ? ' | ' + decEnt(x.source) : '') + (x.link ? ' (' + x.link + ')' : ''));
-    return rows.length ? 'PREZZI DA GOOGLE SHOPPING (negozi italiani, prezzo del momento; cita il negozio):\n' + rows.join('\n') : '';
+    const num = v => { const m = String(v || '').replace(/\s/g, '').match(/(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d{1,2}))?/); return m ? parseFloat(m[1].replace(/\./g, '') + (m[2] ? '.' + m[2] : '')) : NaN; };
+    let items = (data.shopping || []).filter(x => x.price && isFinite(num(x.price)));
+    const sorted = items.map(x => num(x.price)).sort((a, b) => a - b);
+    const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+    if (med) items = items.filter(x => num(x.price) >= med * 0.5 && num(x.price) <= med * 1.8);
+    const rows = items.slice(0, 6).map(x => '- ' + decEnt(x.title) + ' | ' + x.price + (x.source ? ' | negozio: ' + decEnt(x.source) : ''));
+    return rows.length ? 'PREZZI DA GOOGLE SHOPPING (negozi italiani, prezzo del momento, già senza valori anomali; riporta un intervallo o il più basso e cita il negozio, senza link di Google):\n' + rows.join('\n') : '';
   } catch (e) { console.log('[shopping] ' + e.message); return ''; }
 }
 function slugQuery(u) {
