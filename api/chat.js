@@ -819,15 +819,18 @@ async function searchSerper(query, key) {
   const ab = data.answerBox ? 'Risposta diretta: ' + decEnt(data.answerBox.answer || data.answerBox.snippet || '') + '\n\n' : '';
   return (ab.length > 22 ? ab : '') + (data.organic || []).slice(0, 5).map(r => '- ' + decEnt(r.title) + ': ' + decEnt(r.snippet) + ' (' + r.link + ')').join('\n');
 }
-async function serperShopping(query, key) {
-  if (!key || !query) return '';
+async function serperShopping(query, key, diag) {
+  const dg = m => { try { if (Array.isArray(diag)) diag.push('shopping: ' + m); } catch (e) {} };
+  if (!key) { dg('chiave assente'); return ''; }
+  if (!query) return '';
   try {
     const res = await fetchTimeout('https://google.serper.dev/shopping', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-KEY': key },
       body: JSON.stringify({ q: String(query).slice(0, 120), gl: 'it', hl: 'it', num: 6 }),
     }, 7000);
-    if (!res.ok) { console.log('[shopping] ' + res.status); return ''; }
+    if (!res.ok) { console.log('[shopping] ' + res.status); dg('HTTP ' + res.status + ' ' + (await res.text().catch(() => '')).slice(0, 120)); return ''; }
     const data = await res.json();
+    dg('ok ' + (data.shopping || []).length + ' risultati, con prezzo ' + (data.shopping || []).filter(x => x.price).length);
     const rows = (data.shopping || []).filter(x => x.price).slice(0, 6).map(x => '- ' + decEnt(x.title) + ' | ' + x.price + (x.source ? ' | ' + decEnt(x.source) : '') + (x.link ? ' (' + x.link + ')' : ''));
     return rows.length ? 'PREZZI DA GOOGLE SHOPPING (negozi italiani, prezzo del momento; cita il negozio):\n' + rows.join('\n') : '';
   } catch (e) { console.log('[shopping] ' + e.message); return ''; }
@@ -3577,7 +3580,7 @@ async function handlerCore(req) {
       let r;
       if (_cmp) {
         console.log('[compare] ' + _cmp.items.join(' | '));
-        const parts = await Promise.all(_cmp.items.map(async it => { const [x, sh] = await Promise.all([tavilySearch(it + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep).catch(() => ''), serperShopping(it, process.env.SERPER_API_KEY)]); return (x || sh) ? '=== ' + it + ' ===\n' + (x || '') + (sh ? '\n' + sh : '') : ''; }));
+        const parts = await Promise.all(_cmp.items.map(async it => { const [x, sh] = await Promise.all([tavilySearch(it + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep).catch(() => ''), serperShopping(it, process.env.SERPER_API_KEY, _diagDeep)]); return (x || sh) ? '=== ' + it + ' ===\n' + (x || '') + (sh ? '\n' + sh : '') : ''; }));
         r = parts.filter(Boolean).join('\n\n');
         if (r) {
           r += COMPARE_NOTE;
@@ -3587,7 +3590,7 @@ async function handlerCore(req) {
       } else if (_prod) {
         console.log('[prodotto] ' + _prod);
         r = await tavilySearch(_prod + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep);
-        const _shP = await serperShopping(_prod, process.env.SERPER_API_KEY);
+        const _shP = await serperShopping(_prod, process.env.SERPER_API_KEY, _diagDeep);
         if (_shP) r = (r || '') + '\n' + _shP;
         if (r) r += PRODUCT_NOTE;
       } else r = await tavilySearch(q, tavilyKey, _diagDeep);
