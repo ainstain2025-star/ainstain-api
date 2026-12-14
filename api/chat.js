@@ -3591,13 +3591,13 @@ async function handlerCore(req) {
         console.log('[prodotto] ' + _prod);
         r = await tavilySearch(_prod + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep);
         const _shP = await serperShopping(_prod, process.env.SERPER_API_KEY, _diagDeep);
-        if (_shP) r = (r || '') + '\n' + _shP;
+        if (_shP) r = _shP + '\n\n' + (r || '');
         if (r) r += PRODUCT_NOTE;
       } else {
         r = await tavilySearch(q, tavilyKey, _diagDeep);
         if (/\b(quanto costa|prezzo|prezzi|costa|price|cost)\b/i.test(q) && process.env.SERPER_API_KEY && !userUrlsOf(userText).length) {
           const _sq2 = q.replace(/\b(quanto|costa|prezzo|prezzi|di|del|della|il|lo|la|un|una|qual è|qual'è|price|cost|how much|is|the)\b/gi, ' ').replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
-          if (_sq2.length > 3) { const _shG = await serperShopping(_sq2, process.env.SERPER_API_KEY, _diagDeep); if (_shG) r = (r || '') + '\n' + _shG; }
+          if (_sq2.length > 3) { const _shG = await serperShopping(_sq2, process.env.SERPER_API_KEY, _diagDeep); if (_shG) r = _shG + '\n\n' + (r || ''); }
         }
       }
       if (r) {
