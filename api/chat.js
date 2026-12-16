@@ -793,12 +793,21 @@ async function fetchTimeout(url, opts, ms) {
 async function searchTavily(query, apiKey, domains) {
   const payload = { api_key: apiKey, query, search_depth: 'advanced', max_results: 5, include_answer: true };
   if (domains && domains.length) payload.include_domains = domains;
-  const res = await fetchTimeout('https://api.tavily.com/search', {
+  // 2026-12-16: per «questa settimana / oggi / ultime» solo pagine dell'ultima settimana (se non ne trova, ricerca senza limite)
+  const _recent = /\b(questa settimana|di oggi|ultime novit\w*|ultime notizie|adesso|in questo momento)\b/i.test(String(query || '')) && !(domains && domains.length);
+  if (_recent) payload.time_range = 'week';
+  let res = await fetchTimeout('https://api.tavily.com/search', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   }, 9000);
   if (!res.ok) throw new Error('Tavily ' + res.status);
-  const data = await res.json();
+  let data = await res.json();
+  if (_recent && !(data.results || []).length) {
+    delete payload.time_range;
+    res = await fetchTimeout('https://api.tavily.com/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }, 9000);
+    if (!res.ok) throw new Error('Tavily ' + res.status);
+    data = await res.json();
+  }
   const answer = data.answer ? 'Risposta diretta: ' + data.answer + '\n\n' : '';
   return answer + (data.results || []).map(r => '- ' + r.title + ': ' + (r.content || '') + ' (' + r.url + ')').join('\n');
 }
@@ -990,7 +999,7 @@ const FX_CUR = [
   { code: 'CHF', re: /\b(frank\w*\s+svizzer\w*|chf)\b/i, name: 'franco svizzero' }, { code: 'JPY', re: /\b(yen|jpy)\b/i, name: 'yen' },
   { code: 'EUR', re: /\b(euro|eur|€)/i, name: 'euro' }
 ];
-const FX_INTENT_RE = /\b(cambio|quanto vale|quanto valgono|quanto costa|valore|quotazione|convert\w*|vale|valgono|in (?:euro|dollar\w*|sterlin\w*|yen|frank\w*)|a euro|a dollari)\b/i;
+const FX_INTENT_RE = /\b(cambio|quanto vale|quanto valgono|quanto costa|valore|quotazione|convert\w*|vale|valgono|in (?:euro|dollar\w*|sterlin\w*|yen|frank\w*)|quant[ie] (?:euro|dollar\w*|sterlin\w*|yen|frank\w*)|a euro|a dollari)\b/i;
 async function fxContext(query) {
   const q = String(query || '');
   if (!FX_INTENT_RE.test(q)) return '';
