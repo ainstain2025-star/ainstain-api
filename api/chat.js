@@ -897,9 +897,23 @@ function weatherPlace(q) {
   if (!m) { const all = t.match(new RegExp(CAP, 'g')) || []; const stop = /^(Com|Come|Che|Cosa|Dimmi|Meteo|Previsioni|Oggi|Domani|Dopodomani|Il|La|Lo|Un|Una|Qual|Quale|Quanto|Sai|Ciao|Ehi|AInstAIn)$/i; const c = all.filter(w => !stop.test(w.split(/[ -]/)[0])); if (c.length) m = [null, c[0]]; }
   return m ? m[1].trim() : '';
 }
+// 2026-12-16: piu' localita' nella stessa domanda («Turchia e Grecia»): prima veniva usata solo la prima.
+function weatherPlaces(q) {
+  const first = weatherPlace(q); const out = first ? [first] : [];
+  const t = String(q || '').replace(/\([^)]*\)/g, ' ');
+  const CAP = "[A-ZÀ-Ý][a-zà-ÿ'’]+(?:[- ](?:di |del |della |dei |sul |sulla )?[A-ZÀ-Ý][a-zà-ÿ'’]+)?";
+  const re = new RegExp("(?:\\be|\\bed|,|\\bo)\\s+(?:(?:in|a|ad|di|per|su|da|nel|nella)\\s+)?(" + CAP + ")", 'g'); let m;
+  while ((m = re.exec(t)) && out.length < 3) { const c = m[1].trim(); if (!/^(Com|Come|Che|Cosa|Dimmi|Meteo|Previsioni|Oggi|Domani|Dopodomani|Il|La|Lo|Un|Una|Qual|Quale|Quanto|Sai|Ciao|Ehi|AInstAIn)$/i.test(c.split(/[ -]/)[0]) && out.indexOf(c) < 0) out.push(c); }
+  return out;
+}
 async function weatherContext(query) {
   if (!WEATHER_RE.test(String(query || ''))) return '';
-  const place = weatherPlace(query); if (!place) return '';
+  const places = weatherPlaces(query); if (!places.length) return '';
+  const parts = [];
+  for (const pl of places) { const r = await weatherOne(pl); if (r) parts.push(r); }
+  return parts.join('\n\n');
+}
+async function weatherOne(place) {
   try {
     let x = null;
     for (const nm of [place, place.split(/\s+/)[0]]) {
