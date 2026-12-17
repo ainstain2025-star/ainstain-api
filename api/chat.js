@@ -1710,11 +1710,17 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
     const _exImgHere = !!(p.exImg && messagesHaveImage(messages));
     if (_exImgHere) { useModel = process.env.MISTRAL_VISION_MODEL || 'mistral-small-latest'; console.log('[AI] foto di esercizio: provo ' + p.name + ' (' + useModel + ')'); }
     try {
-      let res = await fetch(p.url, {
-        method: 'POST',
-        headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
-        body: JSON.stringify({ model: useModel, messages: _exImgHere ? mistralImgMsgs(fit.messages) : fit.messages, max_tokens: fit.maxTokens, temperature, stream: true, ...(p.extraBody || {}) }),
-      });
+      // 2026-12-17: un provider che non risponde non deve bloccare tutto: 18 s per la prima risposta, poi 20 s di silenzio al massimo
+      const _sctl = new AbortController();
+      let _hdrTm = setTimeout(() => _sctl.abort(), 18000);
+      let res;
+      try {
+        res = await fetch(p.url, {
+          method: 'POST', signal: _sctl.signal,
+          headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
+          body: JSON.stringify({ model: useModel, messages: _exImgHere ? mistralImgMsgs(fit.messages) : fit.messages, max_tokens: fit.maxTokens, temperature, stream: true, ...(p.extraBody || {}) }),
+        });
+      } finally { clearTimeout(_hdrTm); }
       if (res.status === 429 || res.status === 503) { let _m = ''; try { _m = (await res.text()).replace(/\s+/g, ' ').slice(0, 160); } catch {} console.log('[AI] ' + p.name + ' rate limited, next... ' + _m); why.push(p.name + ' sovraccarico (' + res.status + ')' + (_m ? ' ' + _m : '')); continue; }
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');
@@ -1770,7 +1776,11 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
       const CHECK_THRESHOLD = 20;
       streamLoop:
       while (true) {
-        const { done, value } = await reader.read();
+        let _idleTm;
+        const { done, value } = await Promise.race([
+          reader.read(),
+          new Promise((_, rej) => { _idleTm = setTimeout(() => { try { _sctl.abort(); } catch {} rej(new Error(p.name + ' silenzio 20 s')); }, 20000); }),
+        ]).finally(() => clearTimeout(_idleTm));
         if (done) break;
         buf += dec.decode(value, { stream: true });
         const lines = buf.split('\n'); buf = lines.pop();
