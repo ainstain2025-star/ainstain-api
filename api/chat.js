@@ -2129,7 +2129,7 @@ function refusalAppend(acc, messages) {
 }
 function hx(t, messages, intent) { t = medGuard(cleanOutText(t), messages); t = refusalGuard(t, messages); t = medStopGuard(t, messages); t = genderGuard(t, intent); return t + helpAppend(t, messages, ''); }
 // Messaggio fisso se TUTTI i modelli falliscono su un messaggio di crisi: la persona non resta mai senza risposta
-const CRISIS_FALLBACK_TEXT = 'Mi dispiace, ho avuto un problema tecnico proprio adesso, ma non voglio lasciarti senza una risposta. Quello che stai vivendo conta. Se stai pensando di farti del male o sei in pericolo, chiama subito il 112. Puoi anche parlare con una persona vera di Telefono Amico Italia al 02 2327 2327 (anche su WhatsApp al 324 011 7252). Scrivimi di nuovo tra un momento: sono qui.';
+const CRISIS_FALLBACK_TEXT = 'Mi dispiace, ho avuto un problema tecnico proprio adesso, ma non voglio lasciarti senza una risposta. Quello che stai vivendo conta. Se stai pensando di farti del male o sei in pericolo, chiama subito il 112. Puoi anche parlare con una persona vera di Telefono Amico Italia al 02 2327 2327 (anche su WhatsApp al 324 011 7252). Se il problema riguarda la salute o dei farmaci (anche sospenderli), parlane con il tuo medico o chiama il 118. Scrivimi di nuovo tra un momento: sono qui.';
 // Seconda rete di sicurezza per Best-of-N: se i modelli ammettono di non avere dati
 // aggiornati, oppure sui numeri (punteggi, prezzi, date) sono in netto disaccordo,
 // il dato quasi certamente e' "in tempo reale": si cerca sul web prima della sintesi.

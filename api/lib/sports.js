@@ -96,7 +96,8 @@ export async function sportsContext(query) {
     }
     if (d.results) {
       // ESPN non accetta intervalli di date per il calcio: una richiesta per giorno (da 3 giorni fa a 2 avanti), in parallelo.
-      const days = [-3, -2, -1, 0, 1, 2].map(o => ymd(new Date(now.getTime() + o * 864e5)));
+      const _next = /prossim|quando gioca|calendario|turno|giocher/i.test(String(query || ''));
+      const days = (_next ? [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [-3, -2, -1, 0, 1, 2]).map(o => ymd(new Date(now.getTime() + o * 864e5)));
       const lists = await Promise.all(days.map(dd => getJson(base + 'site/v2/sports/soccer/' + d.league.slug + '/scoreboard?dates=' + dd).then(j => (j && j.events) || []).catch(() => [])));
       const seen = new Set(), evs = [];
       lists.forEach(l => l.forEach(e => { if (e && !seen.has(e.id)) { seen.add(e.id); evs.push(e); } }));
