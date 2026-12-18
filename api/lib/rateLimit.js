@@ -24,7 +24,7 @@ export const freeDailyLimiter = new Ratelimit({
 // Protegge da bot/script che spammano richieste indipendentemente dal piano.
 export const abuseLimiter = new Ratelimit({
   redis,
-  limiter: Ratelimit.slidingWindow(Number(process.env.ABUSE_LIMIT_PER_MIN || 30), '1 m'),
+  limiter: Ratelimit.slidingWindow(Number(process.env.ABUSE_LIMIT_PER_MIN || 60), '1 m'),
   analytics: true,
   prefix: 'ainstain:abuse',
 });
