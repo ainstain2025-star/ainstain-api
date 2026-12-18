@@ -1115,7 +1115,7 @@ const VENDOR_DOCS = [
 ];
 async function vendorDocsContext(query) {
   const q = String(query || '');
-  if (!/\b(spegn\w*|deprecat\w*|deprecazion\w*|dismess\w*|dismission\w*|ritir\w*|sunset|shut ?down|fine supporto|end of life|eol|non sarà più disponibil\w*|fino a quando)\b/i.test(q)) return '';
+  if (!/\b(spegn\w*|spent[oaie]|spengon\w*|spegner\w*|deprecat\w*|deprecazion\w*|dismess\w*|dismission\w*|ritir\w*|sunset|shut ?down|fine supporto|end of life|eol|non sarà più disponibil\w*|fino a quando)\b/i.test(q)) return '';
   const v = VENDOR_DOCS.find(x => x.re.test(q));
   if (!v) return '';
   const toks = (q.match(/[a-z0-9][a-z0-9.\-_/]*\d[a-z0-9.\-_/]*/gi) || []).filter(x => x.length >= 4).slice(0, 4);
@@ -1132,7 +1132,7 @@ async function vendorDocsContext(query) {
       }
       if (!snip) snip = '\n' + h.slice(0, 2500);
       console.log('[web] pagina ufficiale ' + v.name + ' letta <- ' + u);
-      return 'PAGINA UFFICIALE ' + v.name.toUpperCase() + ' (' + u + ', letta ora). Estratti rilevanti:' + snip.slice(0, 3500) + '\nRispondi con le date che compaiono in questi estratti e cita il link ufficiale. Se la data del modello chiesto non compare, dillo senza inventare.';
+      return 'PAGINA UFFICIALE ' + v.name.toUpperCase() + ' (' + u + ', letta ora). Estratti rilevanti:' + snip.slice(0, 3500) + '\nATTENZIONE: le date nella tabella sono in formato mese/giorno/anno all\'americana (07/17/26 = 17 luglio 2026, 08/16/26 = 16 agosto 2026): convertile in italiano. Rispondi con le date che compaiono in questi estratti e cita il link ufficiale. Se la data del modello chiesto non compare, dillo senza inventare.';
     }
   } catch (e) { console.log('[web] pagina ufficiale fallita: ' + e.message); }
   return '';
