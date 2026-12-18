@@ -1035,6 +1035,108 @@ async function fxContext(query) {
     return 'CAMBIO REALE (fonte: Frankfurter, tassi di riferimento della Banca Centrale Europea, data ' + d.date + '): 1 ' + from.name + ' = ' + fmt(rate) + ' ' + to.name + '. ' + (amount !== 1 ? amount + ' ' + from.name + ' = ' + fmt(amount * rate) + ' ' + to.name + '. ' : '') + 'Sono tassi BCE di fine giornata lavorativa, non il cambio di banca o carta: le commissioni lo cambiano. Dai QUESTO tasso e la data, non riportare altri valori.';
   } catch (e) { console.log('[web] Frankfurter fallito: ' + e.message); return ''; }
 }
+
+// 2026-12-18 (report «problemi test di partenza»): quattro difetti trovati dal test dei 20 compiti.
+// 1) eventi di anni futuri; 2) metalli preziosi da fonte diretta; 3) pagine ufficiali dei produttori (date di spegnimento);
+// 4) calcoli di scadenze dentro un testo (fatti dal server, non dal modello).
+const _MESI_IT = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+const _GIORNI_IT = ['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
+const FUT_RESULT_RE = /\b(ha vinto|hanno vinto|vinse|vinsero|vincitor\w*|chi vinse|campion\w+ del mondo|classifica finale|risultat\w*|com['’]è andat\w*|come è andat\w*|è stat[oa] elett\w*|fu elett\w*|chi (?:è|era|fu) il (?:presidente|premier|vincitore)|prezzo|quanto costava|accadde|è successo|è morto|è morta|chi ha (?:eletto|battuto|segnato))\b/i;
+const FUT_FUTURE_RE = /\b(vincer\w*|sar[àa]\b|saranno|prevision\w*|pronostic\w*|si terr\w*|previst\w*|ipotes\w*|scenari\w*|immagina\w*|se nel|cosa succeder\w*|quando)\b/i;
+function futureEventNote(text) {
+  const t = String(text || '').replace(/---[\s\S]*?---/g, ' ').slice(0, 400);
+  const now = new Date(); const cy = now.getUTCFullYear();
+  const ys = [...t.matchAll(/\b(20\d\d|2[1-9]\d\d)\b/g)].map(m => +m[1]).filter(y => y > cy);
+  if (!ys.length || !FUT_RESULT_RE.test(t) || FUT_FUTURE_RE.test(t)) return '';
+  const oggi = now.toLocaleDateString('it-IT', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+  return '\n\n[CONTROLLO DATE] La domanda riguarda il ' + ys[0] + ', ma oggi è ' + oggi + ': quell\'evento o dato NON esiste ancora. Rispondi chiaramente che non è ancora avvenuto (ricorda la data di oggi). NON dare nomi, risultati, numeri, prezzi o fonti, e non citare pagine web, podcast o video. Puoi aggiungere solo ciò che è certo su date e luoghi già annunciati, se lo sai con sicurezza.';
+}
+const _NUM_W = { un: 1, una: 1, uno: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10, quindici: 15, venti: 20, trenta: 30 };
+function dateCalcNote(text) {
+  const t = String(text || '').replace(/---[\s\S]*?---/g, m => m).slice(0, 6000);
+  const re = new RegExp('\\b(\\d{1,3}|' + Object.keys(_NUM_W).join('|') + ')\\s+(giorn[io]|settiman[ae]|mes[ei]|ann[io])\\s+(?!lavorativ)(?:[^.;\\d]{0,45}?)\\b(?:dal|da|dopo il|dall[\'’]|a partire dal)\\s*(?:un |l[\'’]|il |lo )?(?:\\w+\\s+)?(?:del\\s+)?(\\d{1,2})\\s+(' + _MESI_IT.join('|') + ')(?:\\s+(\\d{4}))?', 'gi');
+  const now = new Date(); const out = []; let m; let guard = 0;
+  const yMention = (t.match(/\b(20\d\d)\b/) || [])[1];
+  while ((m = re.exec(t)) && guard++ < 5) {
+    const n = /^\d+$/.test(m[1]) ? +m[1] : _NUM_W[m[1].toLowerCase()];
+    const unit = m[2].toLowerCase(); const day = +m[3]; const mon = _MESI_IT.indexOf(m[4].toLowerCase());
+    if (!n || day < 1 || day > 31 || mon < 0) continue;
+    let y = m[5] ? +m[5] : (yMention ? +yMention : now.getUTCFullYear());
+    if (!m[5] && !yMention && mon < now.getUTCMonth() - 1) y++;
+    const d = new Date(Date.UTC(y, mon, day));
+    if (d.getUTCMonth() !== mon) continue;
+    const r = new Date(d);
+    if (/^giorn/.test(unit)) r.setUTCDate(r.getUTCDate() + n);
+    else if (/^settim/.test(unit)) r.setUTCDate(r.getUTCDate() + 7 * n);
+    else if (/^mes/.test(unit)) r.setUTCMonth(r.getUTCMonth() + n);
+    else r.setUTCFullYear(r.getUTCFullYear() + n);
+    const f = x => _GIORNI_IT[x.getUTCDay()] + ' ' + x.getUTCDate() + ' ' + _MESI_IT[x.getUTCMonth()] + (m[5] || yMention ? ' ' + x.getUTCFullYear() : '');
+    out.push('- ' + n + ' ' + unit + ' dal ' + day + ' ' + _MESI_IT[mon] + ' = ' + f(r) + ' (il ' + day + ' ' + _MESI_IT[mon] + ' è ' + _GIORNI_IT[d.getUTCDay()] + ')');
+  }
+  if (!out.length) return '';
+  return '\n\n[CALCOLO DATE VERIFICATO DAL SERVER]\n' + out.join('\n') + '\nUsa questi risultati: non ricalcolarli a mente. Se il testo dà un\'altra data per la stessa scadenza, segnala la discrepanza mostrando il calcolo passo per passo.';
+}
+// Metalli preziosi: gold-api.com (gratuito, senza chiave) + cambio USD->EUR Frankfurter (BCE).
+const METALS = [
+  { sym: 'XAU', re: /\b(oro|gold)\b/i, n: 'Oro' }, { sym: 'XAG', re: /\b(argento|silver)\b/i, n: 'Argento' },
+  { sym: 'XPT', re: /\b(platino|platinum)\b/i, n: 'Platino' }, { sym: 'XPD', re: /\b(palladio|palladium)\b/i, n: 'Palladio' },
+];
+async function metalsContext(query) {
+  const q = String(query || '');
+  if (!/\b(prezzo|quotazion\w*|quanto (?:vale|costa|valgono)|valore|oncia|once|grammo|grammi|lingott\w*|spot|price)\b/i.test(q)) return '';
+  if (/\b(anell\w+|collan\w+|orecchin\w+|bracciale|bracciali|gioiell\w+|orolog\w+|catenin\w+|ciondol\w+|medagli\w+|olimpi\w+|d['’]oro (?:di|del|della) )/i.test(q)) return '';
+  const ms = METALS.filter(x => x.re.test(q));
+  if (!ms.length) return '';
+  try {
+    const [rows, fx] = await Promise.all([
+      Promise.all(ms.map(x => fetchTimeout('https://api.gold-api.com/price/' + x.sym, {}, 6000).then(r => r.ok ? r.json() : null).catch(() => null))),
+      fetchTimeout('https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR', {}, 5000).then(r => r.ok ? r.json() : null).catch(() => null),
+    ]);
+    const eur = fx && fx.rates && fx.rates.EUR;
+    const lines = [];
+    ms.forEach((x, i) => {
+      const d = rows[i]; if (!d || !d.price) return;
+      const ts = d.updatedAt ? new Date(d.updatedAt).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'n.d.';
+      const fmt = (n, dg) => Number(n).toLocaleString('it-IT', { maximumFractionDigits: dg });
+      lines.push('- ' + x.n + ': ' + fmt(d.price, 2) + ' $ per oncia troy (31,1035 g)' + (eur ? ' = ' + fmt(d.price * eur, 2) + ' € per oncia = ' + fmt(d.price * eur / 31.1035, 2) + ' € al grammo' : '') + '; aggiornato il ' + ts + ' (ora italiana)');
+    });
+    if (!lines.length) return '';
+    console.log('[web] metalli gold-api <- ' + ms.map(x => x.sym).join(','));
+    return 'PREZZI METALLI PREZIOSI REALI (fonte: gold-api.com, prezzo spot internazionale' + (eur ? '; cambio USD/EUR della BCE via Frankfurter, data ' + fx.date : '') + '):\n' + lines.join('\n') + '\nDai QUESTI valori con data e ora, cita le fonti. È il prezzo spot (lingotto): monete, gioielli e rivenditori applicano un ricarico.';
+  } catch (e) { console.log('[web] metalli fallito: ' + e.message); return ''; }
+}
+// Pagine ufficiali dei produttori: per domande su spegnimento/deprecazione di un modello si legge la pagina ufficiale, non gli estratti di una ricerca.
+const VENDOR_DOCS = [
+  { re: /\bgroq\b/i, name: 'Groq', urls: ['https://console.groq.com/docs/deprecations'] },
+  { re: /\b(openai|gpt-?\d|chatgpt)\b/i, name: 'OpenAI', urls: ['https://platform.openai.com/docs/deprecations'] },
+  { re: /\b(anthropic|claude)\b/i, name: 'Anthropic', urls: ['https://docs.claude.com/en/docs/about-claude/model-deprecations'] },
+  { re: /\b(gemini|google ai)\b/i, name: 'Google Gemini', urls: ['https://ai.google.dev/gemini-api/docs/deprecations'] },
+  { re: /\bmistral\b/i, name: 'Mistral', urls: ['https://docs.mistral.ai/getting-started/models/models_overview/'] },
+];
+async function vendorDocsContext(query) {
+  const q = String(query || '');
+  if (!/\b(spegn\w*|deprecat\w*|deprecazion\w*|dismess\w*|dismission\w*|ritir\w*|sunset|shut ?down|fine supporto|end of life|eol|non sarà più disponibil\w*|fino a quando)\b/i.test(q)) return '';
+  const v = VENDOR_DOCS.find(x => x.re.test(q));
+  if (!v) return '';
+  const toks = (q.match(/[a-z0-9][a-z0-9.\-_/]*\d[a-z0-9.\-_/]*/gi) || []).filter(x => x.length >= 4).slice(0, 4);
+  try {
+    for (const u of v.urls) {
+      const r = await fetchTimeout(u, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; AInstAIn/1.0)', accept: 'text/html' } }, 8000);
+      if (!r.ok) continue;
+      let h = await r.text();
+      h = h.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<\/(tr|p|li|h\d|div)>/gi, '\n').replace(/<\/(td|th)>/gi, ' | ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n');
+      let snip = '';
+      for (const tk of toks) {
+        let i = h.toLowerCase().indexOf(tk.toLowerCase()); let k = 0;
+        while (i !== -1 && k < 3) { snip += '\n…' + h.slice(Math.max(0, i - 350), i + 450).trim() + '…'; i = h.toLowerCase().indexOf(tk.toLowerCase(), i + 450); k++; }
+      }
+      if (!snip) snip = '\n' + h.slice(0, 2500);
+      console.log('[web] pagina ufficiale ' + v.name + ' letta <- ' + u);
+      return 'PAGINA UFFICIALE ' + v.name.toUpperCase() + ' (' + u + ', letta ora). Estratti rilevanti:' + snip.slice(0, 3500) + '\nRispondi con le date che compaiono in questi estratti e cita il link ufficiale. Se la data del modello chiesto non compare, dillo senza inventare.';
+    }
+  } catch (e) { console.log('[web] pagina ufficiale fallita: ' + e.message); }
+  return '';
+}
 const QUAKE_RE = /\b(terremot\w*|sism\w*|scoss\w*|magnitudo|epicentro)\b/i;
 async function quakeContext(query) {
   const q = String(query || '');
@@ -1277,6 +1379,8 @@ async function tavilySearchRaw(query, apiKey) {
   { const cr = await cryptoContext(query); if (cr) return cr; }
   { const fx = await fxContext(query); if (fx) return fx; }
   { const qk = await quakeContext(query); if (qk) return qk; }
+  { const mt = await metalsContext(query); if (mt) return mt; }
+  { const vd = await vendorDocsContext(query); if (vd) return vd; }
   const keyed = apiKey && apiKey !== 'KEYLESS';
   const chain = [];
   if (keyed) chain.push(['Tavily', () => searchTavily(query, apiKey)]);
@@ -3639,7 +3743,8 @@ async function handlerCore(req) {
   const _diagDeep = [];
   const _cmp = (_canWeb && !_personalMsg) ? detectCompare(userText) : null;
   const _prod = (!_cmp && _canWeb && !_personalMsg) ? detectProductName(userText) : null;
-  const shouldSearch = needsWeb || !!_cmp || !!_prod;
+  const _futNote = futureEventNote(userText);
+  const shouldSearch = !_futNote && (needsWeb || !!_cmp || !!_prod);
   // 2026-12-13: confronto e scheda prodotto forzano la ricerca anche senza che il router la chieda: contano comunque nel tetto per utente (protegge i crediti Tavily/Extract).
   if (!needsWeb && (_cmp || _prod) && !_isTestReq) {
     try {
@@ -3714,6 +3819,8 @@ async function handlerCore(req) {
     if (si !== -1) finalMsgs[si] = { ...finalMsgs[si], content: finalMsgs[si].content + webCtx };
     else finalMsgs.unshift({ role: 'system', content: webCtx });
   }
+  { const _extra = _futNote + dateCalcNote(userText);
+    if (_extra) { const si2 = finalMsgs.findIndex(m => m.role === 'system'); if (si2 !== -1) finalMsgs[si2] = { ...finalMsgs[si2], content: finalMsgs[si2].content + _extra }; else finalMsgs.unshift({ role: 'system', content: _extra.trim() }); console.log('[note] ' + (_futNote ? 'evento futuro ' : '') + (dateCalcNote(userText) ? 'calcolo date' : '')); } }
   finalMsgs = applySensitiveDisclaimer(finalMsgs, userText);
 
   try {
