@@ -1362,6 +1362,8 @@ function offerLangOf(t) {
 function shoppingOffer(userText) {
   const t = String(userText || '').replace(/---[\s\S]*?---/g, ' ').slice(0, 400);
   if (!SHOP_ASK_RE.test(t) || !SHOP_ITEM_RE.test(t)) return '';
+  // 2026-12-20: chi chiede di CREARE una tabella/un file (es. «tabella Excel con cavo, prezzo, totale») non sta cercando un prodotto: niente offerta
+  if (/\b(crea\w*|genera\w*|prepara\w*|scrivi\w*|fammi|costruisci\w*|realizza\w*|make|create|generate|build|draft)\b[^.?!]{0,80}\b(tabell\w*|excel|word|powerpoint|presentazion\w*|slide|documento|foglio|database|access|csv|report|lettera|preventivo|fattura|table|spreadsheet|document|deck)\b/i.test(t)) return '';
   const l = offerLangOf(t);
   return '\n\n' + (OFFER_TXT[l] || OFFER_TXT.it) + OFFER_URL;
 }
