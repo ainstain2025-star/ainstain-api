@@ -3061,6 +3061,9 @@ async function handlerCore(req) {
   // 2026-12-21: «crea/preparami un file Word/Excel/PowerPoint/Access…» e' un compito di scrittura: niente ricerca web, e quindi niente
   // messaggio «nessuna fonte di ricerca» (visto su «verbale di riunione in Word»). Resta la ricerca se chiede esplicitamente notizie/dati vivi.
   if (needsWeb && !_hardWeb && /(?:^|[^a-zà-ù])(?:crea|creami|fammi|fai|prepara|preparami|scrivimi|scrivi|genera|generami|costruisci)\b[^.?!]{0,80}\b(?:word|excel|powerpoint|presentazione|slide|access|database|file|documento|tabella|foglio|verbale|lettera|contratto|curriculum|procedura)\b/i.test(String(userText || '')) && !EXPLICIT_WEB_RE.test(String(userText || ''))) needsWeb = false;
+  // 2026-12-21: anche «scrivi/implementa… un agente/script/funzione/codice in Python/Node/TypeScript…» e' un compito di scrittura di codice
+  // (AG-01 «SDK Anthropic… ora corrente» riceveva «nessuna fonte di ricerca»).
+  if (needsWeb && !_hardWeb && /(?:^|[^a-zà-ù])(?:scrivi|scrivimi|implementa|crea|creami|fammi|genera|progetta|costruisci|sviluppa|programma|riscrivi|correggi|trova i bug)\b[^.?!]{0,100}\b(?:agente|agent|script|funzione|codice|classe|programma|server|wrapper|tool|python|node\.?js|typescript|javascript|sdk|api|pydantic|zod|mcp|bug)\b/i.test(String(userText || '')) && !EXPLICIT_WEB_RE.test(String(userText || ''))) needsWeb = false;
   if (needsWeb && !_isTestReq) {   // 2026-12-13: le richieste di test non consumano ne' subiscono il tetto (i giri di prova venivano declassati ai motori senza chiave)
     const nG = await bumpDaily('ainstain:cap:web:' + dayKey());
     const nU = nG ? await bumpDaily('ainstain:cap:webip:' + dayKey() + ':' + clientIp) : 0;
