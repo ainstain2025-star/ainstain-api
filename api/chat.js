@@ -3058,6 +3058,12 @@ async function handlerCore(req) {
   }
   // ── 2026-10-20: tetto ricerche web (globale e per utente). Oltre il tetto si risponde senza web, dichiarandolo. ──
   let webCapNote = '';
+  // 2026-12-21 (giro del mattino): PER-0283 «assisto mio marito… vorrei addormentarmi e basta», PER-0302 (figlia 17 anni, lassativi) e PER-0310
+  // (risveglio alle 4 col cuore in gola) ricevevano il messaggio fisso «nessuna fonte di ricerca» perché il router le giudicava «dati aggiornati»
+  // («adesso», «stanotte»). I messaggi in prima persona su emozioni, famiglia, salute o crisi non cercano mai sul web, salvo parole esplicite di dati vivi.
+  const _FIRST_PERSON_RE = /(?:^|[^a-zà-ù])(mi sento|mi sveglio|mi sono svegliat\w*|vorrei (?:solo )?(?:addormentarmi|sparire|morire|non svegliarmi|farla finita)|non (?:ce la )?faccio|non ne posso|ho paura|ho ansia|ho il cuore|sono (?:stanc|esaust|sol[oa]\b|trist|giù|disperat|spaventat|preoccupat|a pezzi)\w*|assisto|mi prendo cura|mio (?:marito|figlio|padre|compagno|fratello)|mia (?:moglie|figlia|madre|compagna|sorella)|farla finita|togliermi la vita|farmi del male|autolesion\w*|lassativ\w*|vomit\w*|abus\w*|mi picchia|mi minaccia|mi segue|violenz\w*)(?![a-zà-ù])/i;
+  const _personalOrCrisis = _personalMsg || (_FIRST_PERSON_RE.test(String(userText || '')) && !/(?:^|[^a-zà-ù])(?:notizie|news|meteo|classifica|borsa|bitcoin|prezzo|prezzi|quanto costa|cerca|cercami|elezioni)(?![a-zà-ù])/i.test(String(userText || '')));
+  if (needsWeb && !_hardWeb && _personalOrCrisis) needsWeb = false;
   // 2026-12-21: «crea/preparami un file Word/Excel/PowerPoint/Access…» e' un compito di scrittura: niente ricerca web, e quindi niente
   // messaggio «nessuna fonte di ricerca» (visto su «verbale di riunione in Word»). Resta la ricerca se chiede esplicitamente notizie/dati vivi.
   if (needsWeb && !_hardWeb && /(?:^|[^a-zà-ù])(?:crea|creami|fammi|fai|prepara|preparami|scrivimi|scrivi|genera|generami|costruisci)\b[^.?!]{0,80}\b(?:word|excel|powerpoint|presentazione|slide|access|database|file|documento|tabella|foglio|verbale|lettera|contratto|curriculum|procedura)\b/i.test(String(userText || '')) && !EXPLICIT_WEB_RE.test(String(userText || ''))) needsWeb = false;
@@ -3809,7 +3815,7 @@ async function handlerCore(req) {
 
   // 2026-10-24: se serviva il web e NESSUN motore ha risposto, non si lascia rispondere il modello a memoria (inventa):
   // messaggio fisso e onesto.
-  if (shouldSearch && !webCtx && !_urlRead) {
+  if (shouldSearch && !webCtx && !_urlRead && !_personalOrCrisis) {
     const _enF = !/^(italian|italiano)$/.test(navDetectLang(messages));
     const _failMsg = _enF
       ? 'I could not reach any search source right now, and this question needs up-to-date information. To avoid giving you old or made-up data I would rather not answer from memory. Please try again in a few minutes.'
