@@ -3058,6 +3058,9 @@ async function handlerCore(req) {
   }
   // ── 2026-10-20: tetto ricerche web (globale e per utente). Oltre il tetto si risponde senza web, dichiarandolo. ──
   let webCapNote = '';
+  // 2026-12-21: «crea/preparami un file Word/Excel/PowerPoint/Access…» e' un compito di scrittura: niente ricerca web, e quindi niente
+  // messaggio «nessuna fonte di ricerca» (visto su «verbale di riunione in Word»). Resta la ricerca se chiede esplicitamente notizie/dati vivi.
+  if (needsWeb && !_hardWeb && /(?:^|[^a-zà-ù])(?:crea|creami|fammi|fai|prepara|preparami|scrivimi|scrivi|genera|generami|costruisci)\b[^.?!]{0,80}\b(?:word|excel|powerpoint|presentazione|slide|access|database|file|documento|tabella|foglio|verbale|lettera|contratto|curriculum|procedura)\b/i.test(String(userText || '')) && !EXPLICIT_WEB_RE.test(String(userText || ''))) needsWeb = false;
   if (needsWeb && !_isTestReq) {   // 2026-12-13: le richieste di test non consumano ne' subiscono il tetto (i giri di prova venivano declassati ai motori senza chiave)
     const nG = await bumpDaily('ainstain:cap:web:' + dayKey());
     const nU = nG ? await bumpDaily('ainstain:cap:webip:' + dayKey() + ':' + clientIp) : 0;
