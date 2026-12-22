@@ -382,12 +382,12 @@ Se la tabella non esiste viene creata con i tipi dedotti dai dati. Prima leggi i
 Per OGNI passo rispondi ESATTAMENTE in uno di questi due formati, niente altro testo prima o dopo:
 
 Per usare uno strumento:
-THOUGHT: <ragionamento breve, una frase>
+THOUGHT: <ragionamento breve, una frase, nella stessa lingua dell'ultimo messaggio dell'utente (mai in inglese se scrive in italiano)>
 ACTION: <nome esatto dello strumento>
 ACTION_INPUT: <input per lo strumento>
 
 Per dare la risposta finale:
-THOUGHT: <ragionamento breve>
+THOUGHT: <ragionamento breve, nella lingua dell'utente>
 FINAL_ANSWER: <risposta completa per l'utente, nella stessa lingua dell'ultimo messaggio dell'utente (italiano se non è chiara)>
 
 REGOLE:
@@ -451,12 +451,12 @@ Strumenti disponibili:
 Per OGNI passo rispondi ESATTAMENTE in uno di questi due formati, niente altro testo prima o dopo:
 
 Per usare uno strumento:
-THOUGHT: <ragionamento breve, una frase>
+THOUGHT: <ragionamento breve, una frase, nella stessa lingua dell'ultimo messaggio dell'utente (mai in inglese se scrive in italiano)>
 ACTION: <nome esatto dello strumento>
 ACTION_INPUT: <input per lo strumento>
 
 Per dare la risposta finale (quando hai già tutte le informazioni necessarie):
-THOUGHT: <ragionamento breve>
+THOUGHT: <ragionamento breve, nella lingua dell'utente>
 FINAL_ANSWER: <risposta completa e ben scritta per l'utente, SEMPRE nella stessa lingua dell'ultimo messaggio dell'utente (italiano solo se la lingua non è chiara) — anche se stai dicendo di non aver trovato un'informazione; non cambiare lingua rispetto all'utente>
 
 REGOLA PIÙ IMPORTANTE: la maggior parte delle domande NON richiede nessuno strumento — domande di conoscenza generale, ragionamento, scelta multipla, confronto tra testi, opinioni, spiegazioni, scrittura creativa, ecc. vanno risolte SUBITO con FINAL_ANSWER al primo passo. Usa uno strumento SOLO se ti serve davvero un dato che non hai (es. informazioni aggiornate dal web, data/ora reale, un calcolo aritmetico vero, salvare un ricordo). Nel dubbio, preferisci rispondere direttamente piuttosto che usare uno strumento inutile.
