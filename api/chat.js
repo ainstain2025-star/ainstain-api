@@ -1374,7 +1374,7 @@ async function tavilySearch(query, apiKey, diagOut) {
   if (diagOut) diagOut.push(m[1]);
   return _r.replace(m[0], '');
 }
-async function tavilySearchRaw(query, apiKey) {
+async function tavilySearchRaw(query, apiKey, _retry) {
   // 2026-11-29 (4.343, 1.325): classifiche e risultati di calcio da fonte dedicata (ESPN), senza passare dalla ricerca web che dava pagine vecchie.
   { const sp = await sportsContext(query); if (sp) { console.log('[web] dati sportivi ESPN <- "' + String(query).slice(0, 60) + '"'); return sp; } }
   { const tv = await tvContext(query); if (tv) return tv; }
@@ -1432,6 +1432,16 @@ async function tavilySearchRaw(query, apiKey) {
   // Se l'utente chiede di allerte, maltempo o avvisi le notizie restano.
   const _wxOnly = wx && !/\b(allert\w*|avvis\w*|protezione civile|maltempo|bollettin\w*|scuole chiuse|chiusur\w*)\b/i.test(String(query));
   const res = (_wxOnly ? [wx] : [wx, main, news]).filter(Boolean).join('\n\n');
+  if (!res && !_retry) {
+    // 2026-12-22: «Cosa sai dirmi dell'ultima legge sul condono edilizio?» non trovava nulla (nessun motore), mentre «ultima legge sul condono edilizio» sì:
+    // si riprova una volta con la sola parte di contenuto (via le formule di domanda).
+    const sq = String(query || '').replace(/[’‘`]/g, "'").replace(/[?!]+/g, ' ')
+      .replace(/\b(?:cosa|che cosa|cos'|sai|sapresti|puoi|potresti|riesci a)\s+(?:dirmi|dire|raccontarmi|spiegarmi|dimmi|sapere)?\b/gi, ' ')
+      .replace(/\b(?:dimmi|dirmi|raccontami|spiegami|parlami|vorrei sapere|mi dici|mi puoi dire)\b/gi, ' ')
+      .replace(/\b(?:dell|sull|nell|all|dall)'\s*/gi, ' ').replace(/\b(?:di|su|sul|sulla|sulle|sullo|sugli|del|della|dei|delle|dello|degli)\b/gi, ' ')
+      .replace(/\s+/g, ' ').trim();
+    if (sq.length >= 8 && sq.toLowerCase() !== String(query || '').toLowerCase()) { console.log('[web] nessun risultato, riprovo con "' + sq.slice(0, 80) + '"'); return tavilySearchRaw(sq, apiKey, true); }
+  }
   if (!res) throw new Error('nessun motore di ricerca ha risposto');
   return res;
 }
