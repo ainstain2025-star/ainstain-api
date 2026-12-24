@@ -3243,7 +3243,7 @@ async function handlerCore(req) {
         const results = await Promise.allSettled(
           MULTI_MODELS.map(m =>
             callWithFallback([{ ...providers[0], model: m.id }, ...providers.slice(1)], multiMessages, Math.min(maxTokens, 768), temperature, m.id)
-              .then(r => ({ model: m.name, text: r.text }))
+              .then(r => ({ model: m.name, text: r.text, ok: !!(r.want && r.provider === r.want.provider && !(r.why && r.why.length)), why: (r.why && r.why.length) ? (r.why.join('; ') + ' → ' + r.provider) : '' }))
           )
         );
         const valid = results.filter(r => r.status === 'fulfilled' && r.value?.text).map(r => r.value);
@@ -3275,7 +3275,7 @@ async function handlerCore(req) {
           if (lateCtx) { multiWebCtx = lateCtx; send({ type: 'meta', webSearchUsed: true }); }
         }
 
-        send({ type: 'multi_responses', responses: valid.map(v => ({ model: v.model, preview: v.text.slice(0, 150) + '...' })) });
+        send({ type: 'multi_responses', responses: valid.map(v => ({ model: v.model, preview: v.text.slice(0, 150) + '...', ok: v.ok !== false, why: String(v.why || '').slice(0, 160) })) });
 
         const judgePrompt = 'Domanda: "' + userText + '"\n\n' +
           valid.map((v,i) => 'Risposta ' + (i+1) + ' (' + v.model + '):\n' + v.text.slice(0, 2500)).join('\n\n---\n\n') +
