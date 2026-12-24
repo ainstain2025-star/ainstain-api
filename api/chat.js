@@ -41,9 +41,7 @@ const PROVIDER_CHAIN = [
   //    Ogni modello ha il proprio contatore: due modelli = due serbatoi. Provati dal vivo (italiano OK, 1-2 s). I modelli "ragionanti" (gpt-oss, Qwen) non si usano: il ragionamento consuma i token.
   { name: 'OVH-Llama',    url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: 'Meta-Llama-3_3-70B-Instruct', keyless: true, noDocs: true },
   { name: 'OVH-DeepSeek', url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: 'DeepSeek-V4.1-Flash-1017',    keyless: true, noDocs: true },
-  // 2) AxForge (Irlanda, server a Stoccolma): 3M token ogni 30 giorni dopo verifica carta (nulla addebitato). SPENTO finche' non esiste AXFORGE_API_KEY su Vercel. Modello cambiabile con AXFORGE_MODEL.
-  { name: 'AxForge',      url: 'https://api.axforge.ai/v1/chat/completions',                         model: 'qwen3.8-27b',                 keyEnv: 'AXFORGE_API_KEY', noDocs: true },
-  // 3) Scaleway Generative APIs (Francia, Parigi): 1.000.000 di token gratuiti per nuovo cliente. SPENTO finche' non esiste SCALEWAY_API_KEY su Vercel. Modello cambiabile con SCALEWAY_MODEL.
+  // 2) Scaleway Generative APIs (Francia, Parigi): 1.000.000 di token gratuiti per nuovo cliente. SPENTO finche' non esiste SCALEWAY_API_KEY su Vercel. Modello cambiabile con SCALEWAY_MODEL.
   { name: 'Scaleway',     url: 'https://api.scaleway.ai/v1/chat/completions',                        model: 'llama-3.3-70b-instruct',      keyEnv: 'SCALEWAY_API_KEY', noDocs: true },
   { name: 'Gemini',     url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-3.8-flash',                       keyEnv: 'GEMINI_API_KEY',    noDocs: true },
   { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions',         model: 'openrouter/free',                            keyEnv: 'OPENROUTER_API_KEY', extraHeaders: { 'HTTP-Referer': 'https://ainstain.site', 'X-Title': 'AInstAIn' } },
@@ -2965,7 +2963,7 @@ async function handlerCore(req) {
     providers = providers.filter(p => p.name !== 'Groq' && p.name !== 'Cloudflare');
     if (!providers.length) return new Response(JSON.stringify({ error: 'Nessun provider riservato ai test configurato' }), { status: 503, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
-  // 2026-12-12: solo per le prove (stessa intestazione di test): x-ainstain-solo: <nome provider> usa SOLO quel provider (es. OVH-Llama, AxForge, Scaleway).
+  // 2026-12-12: solo per le prove (stessa intestazione di test): x-ainstain-solo: <nome provider> usa SOLO quel provider (es. OVH-Llama, Scaleway).
   if (_isTestReq && req.headers.get('x-ainstain-solo')) {
     const _solo = req.headers.get('x-ainstain-solo');
     providers = providers.filter(p => p.name === _solo);
@@ -3880,7 +3878,7 @@ async function handlerCore(req) {
       // poi un calcolatore vero scrive il risultato numerico e il modello deve coincidere.
       let providersRun = providers;
       if (PHYS_RE.test(String(userText || '')) && /\d/.test(String(userText || '')) && !messagesHaveImage(messages)) {
-        const RANK = { Groq: 0, Cloudflare: 1, SambaNova: 2, 'OVH-Llama': 3, 'OVH-DeepSeek': 3, AxForge: 3, Scaleway: 3, OpenRouter: 4, Gemini: 5 };
+        const RANK = { Groq: 0, Cloudflare: 1, SambaNova: 2, 'OVH-Llama': 3, 'OVH-DeepSeek': 3, Scaleway: 3, OpenRouter: 4, Gemini: 5 };
         providersRun = providers.map(p => p.name === 'Groq' ? { ...p, extraBody: { ...(p.extraBody || {}), reasoning_effort: 'high' } } : p)
           .sort((a, b) => (RANK[a.name] ?? 9) - (RANK[b.name] ?? 9));
         const calc = await Promise.race([calcPrepass(providersRun, userText, smartModel), new Promise(r => setTimeout(() => r(null), 7000))]); // al massimo 7 s di attesa per il calcolatore
