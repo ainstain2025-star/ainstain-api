@@ -14,7 +14,6 @@ const LIST = [
   { name: 'Mistral',    url: 'https://api.mistral.ai/v1/chat/completions',       model: 'mistral-small-latest', keyEnv: 'MISTRAL_API_KEY' },
   { name: 'Gemini',     url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-3.8-flash', keyEnv: 'GEMINI_API_KEY' },
   { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions',    model: 'openrouter/free',     keyEnv: 'OPENROUTER_API_KEY', extraHeaders: { 'HTTP-Referer': 'https://ainstain.site', 'X-Title': 'AInstAIn' } },
-  { name: 'ZAI',        url: 'https://api.z.ai/api/paas/v4/chat/completions',    model: 'glm-4.7-flash',       keyEnv: 'ZAI_API_KEY', extraBody: { thinking: { type: 'disabled' } } },
   { name: 'OVH-Llama',    url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: 'Meta-Llama-3_3-70B-Instruct', keyless: true },
   { name: 'OVH-DeepSeek', url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: 'DeepSeek-V4.1-Flash-1017',    keyless: true },
   { name: 'Scaleway',     url: 'https://api.scaleway.ai/v1/chat/completions',  model: 'llama-3.3-70b-instruct', keyEnv: 'SCALEWAY_API_KEY' },
