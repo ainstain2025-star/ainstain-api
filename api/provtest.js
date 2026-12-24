@@ -15,19 +15,23 @@ const LIST = [
   { name: 'Gemini',     url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-3.8-flash', keyEnv: 'GEMINI_API_KEY' },
   { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions',    model: 'openrouter/free',     keyEnv: 'OPENROUTER_API_KEY', extraHeaders: { 'HTTP-Referer': 'https://ainstain.site', 'X-Title': 'AInstAIn' } },
   { name: 'ZAI',        url: 'https://api.z.ai/api/paas/v4/chat/completions',    model: 'glm-4.7-flash',       keyEnv: 'ZAI_API_KEY', extraBody: { thinking: { type: 'disabled' } } },
+  { name: 'OVH-Llama',    url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: 'Meta-Llama-3_3-70B-Instruct', keyless: true },
+  { name: 'OVH-DeepSeek', url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: 'DeepSeek-V4.1-Flash-1017',    keyless: true },
+  { name: 'AxForge',      url: 'https://api.axforge.ai/v1/chat/completions',   model: 'qwen3.8-27b',            keyEnv: 'AXFORGE_API_KEY' },
+  { name: 'Scaleway',     url: 'https://api.scaleway.ai/v1/chat/completions',  model: 'llama-3.3-70b-instruct', keyEnv: 'SCALEWAY_API_KEY' },
 ];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function provaUno(p, env) {
-  const apiKey = env[p.keyEnv];
-  if (!apiKey || (p.needEnv && !env[p.needEnv])) return { name: p.name, stato: 'SPENTO', dettaglio: 'chiave non presente su Vercel (' + p.keyEnv + (p.needEnv ? ' + ' + p.needEnv : '') + ')' };
+  const apiKey = p.keyless ? '' : env[p.keyEnv];
+  if (!p.keyless && (!apiKey || (p.needEnv && !env[p.needEnv]))) return { name: p.name, stato: 'SPENTO', dettaglio: 'chiave non presente su Vercel (' + p.keyEnv + (p.needEnv ? ' + ' + p.needEnv : '') + ')' };
   const model = (p.name !== 'Groq' && env[p.name.toUpperCase() + '_MODEL']) ? env[p.name.toUpperCase() + '_MODEL'] : p.model;
   const url = p.needEnv ? p.url.replace('{ACCOUNT}', encodeURIComponent(env[p.needEnv])) : p.url;
   const t0 = Date.now();
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
+      headers: { ...(apiKey ? { 'Authorization': 'Bearer ' + apiKey } : {}), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
       body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Rispondi solo con la parola: ok' }], max_tokens: 200, temperature: 0, stream: false, ...(p.extraBody || {}) }),
       signal: AbortSignal.timeout(20000),
     });
