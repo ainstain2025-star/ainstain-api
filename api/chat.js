@@ -5,6 +5,7 @@ import { freeDailyLimiter, abuseLimiter, getClientIp } from './lib/rateLimit.js'
 import { generateImageWithFallback } from './lib/imageGen.js';
 import { loadConfig, prettyName } from './lib/modelConfig.js';
 import { logRequest, redisPipeline } from './lib/reqlog.js';
+import { streamLimits, isUrgent, msLeft, perCallMs, busyError, URGENT_CALL_MS, CALL_TOTAL_MS } from './lib/tempi.js';
 import { sportsContext } from './lib/sports.js';
 
 // ── Provider chain ────────────────────────────────────────────────────
@@ -1671,11 +1672,14 @@ function buildAlert(r) {
   const why = (r.why && r.why.length) ? r.why.join('; ') : 'modello richiesto non disponibile';
   return { level: 'warn', msg: ('Richiesto ' + r.want.model + ' (' + r.want.provider + ') — ' + why + '. Ha risposto ' + r.model + ' (' + r.provider + ').').slice(0, 300) };
 }
-async function callWithFallback(providers, messages, maxTokens, temperature, model) {
+async function callWithFallback(providers, messages, maxTokens, temperature, model, deadlineAt = Date.now() + CALL_TOTAL_MS) {
   const why = [];
+  const _per = perCallMs(deadlineAt);
+  const _sig = () => AbortSignal.timeout(Math.max(1, Math.min(_per, msLeft(deadlineAt)))); // 2026-12-25: tempo massimo anche per l'intera catena
   const want = { provider: providers[0] && providers[0].name, model: model || (providers[0] && providers[0].model) };
   for (let i = 0; i < providers.length; i++) {
     const p = providers[i];
+    if (msLeft(deadlineAt) <= 0) { console.log('[AI] tempo massimo della catena raggiunto'); throw busyError(why); }
     if (isSkippedBlocked(p.name)) { console.log('[AI] ' + p.name + ' saltato: account bloccato'); continue; }
     if (p.noDocs && hasAttachedDoc(messages) && !(p.exImg && exerciseImageOnly(messages))) { console.log('[AI] ' + p.name + ' saltato: documento allegato'); continue; }
     // FIX BUG CRITICO: prima "model || p.model" usava lo stesso nome
@@ -1696,7 +1700,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
         method: 'POST',
         headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
         body: JSON.stringify({ model: useModel, messages: fit.messages, max_tokens: fit.maxTokens, temperature, stream: false, ...(p.extraBody || {}) }),
-        signal: AbortSignal.timeout(25000),
+        signal: _sig(),
       });
       if (res.status === 429 || res.status === 503) { console.log('[AI] ' + p.name + ' rate limited, next...'); why.push(p.name + ' sovraccarico (' + res.status + ')'); continue; }
       if (!res.ok) {
@@ -1728,6 +1732,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
               method: 'POST',
               headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
               body: JSON.stringify({ model: retryModel, messages: fit.messages, max_tokens: fit.maxTokens, temperature, stream: false }),
+              signal: _sig(),
             });
             if (retryRes.ok) {
               const retryData = await retryRes.json();
@@ -1760,7 +1765,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
               method: 'POST',
               headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
               body: JSON.stringify({ model: useModel, messages: fit.messages, max_tokens: fit.maxTokens, temperature, stream: false }),
-        signal: AbortSignal.timeout(25000),
+        signal: _sig(),
             });
             if (retryRes2.ok) {
               const retryData2 = await retryRes2.json();
@@ -1788,7 +1793,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
 // ── Streaming con fallback ────────────────────────────────────────────
 // 2026-11-22: foto/esercizi: Groq (modello foto) e OpenRouter rispondono 429 a richieste ravvicinate e l'utente vedeva "servizio non riuscito".
 // Se TUTTI i provider hanno risposto solo 429/503 e nessun testo e' partito, si attende qualche secondo e si riprova (fino a 3 volte).
-async function streamWithFallback(providers, messages, maxTokens, temperature, model, onToken, onDone) {
+async function streamWithFallback(providers, messages, maxTokens, temperature, model, onToken, onDone, lim = streamLimits(false, Date.now())) {
   // Groq conta max_tokens nel limite di token in uscita al minuto del modello foto: per le foto si tiene un tetto prudente (errore "Request too large ... output tokens per minute")
   if (messagesHaveImage(messages)) maxTokens = Math.min(maxTokens || 1400, 1400);
   let _emittedAny = false;
@@ -1796,22 +1801,25 @@ async function streamWithFallback(providers, messages, maxTokens, temperature, m
   const waits = messagesHaveImage(messages) ? [4000, 8000, 12000, 16000] : [3000, 6000, 9000];
   for (let n = 0; ; n++) {
     try {
-      return await _streamWithFallbackOnce(providers, messages, maxTokens, temperature, model, _tok, onDone);
+      return await _streamWithFallbackOnce(providers, messages, maxTokens, temperature, model, _tok, onDone, lim);
     } catch (e) {
+      if (!_emittedAny && msLeft(lim.deadlineAt) <= 0) throw (e && e.why ? e : busyError([String(e && e.message).slice(0, 90)]));
       const w = e && e.why;
       const onlyBusy = Array.isArray(w) && w.length > 0 && w.every(x => /\((?:429|503)\)|sovraccarico/i.test(String(x)));
-      if (_emittedAny || !onlyBusy || n >= waits.length) throw e;
+      if (_emittedAny || !onlyBusy || n >= waits.length || waits[n] >= msLeft(lim.deadlineAt)) throw e;
       console.log('[AI] tutti i provider occupati (' + w.join(' | ') + '): attendo ' + waits[n] + ' ms e ritento (' + (n + 1) + '/' + waits.length + ')');
       await new Promise(r => setTimeout(r, waits[n]));
     }
   }
 }
-async function _streamWithFallbackOnce(providers, messages, maxTokens, temperature, model, onToken, onDone) {
+async function _streamWithFallbackOnce(providers, messages, maxTokens, temperature, model, onToken, onDone, lim) {
   const why = [];
   const want = { provider: providers[0] && providers[0].name, model: model || (providers[0] && providers[0].model) };
   let _invalidRetries = 0; // 2026-11-22: risposta vuota/non valida dell'ULTIMO provider -> si ritenta (il selettore casuale di OpenRouter cambia modello)
   for (let i = 0; i < providers.length; i++) {
     const p = providers[i];
+    if (msLeft(lim.deadlineAt) <= 0) { console.log('[AI] tempo massimo raggiunto (stream)'); throw busyError(why); }
+    const _pEnd = Math.min(Date.now() + lim.provMs, lim.deadlineAt); // entro quando questo motore deve rispondere
     if (isSkippedBlocked(p.name)) { console.log('[AI] ' + p.name + ' saltato (stream): account bloccato'); continue; }
     if (p.noDocs && hasAttachedDoc(messages) && !(p.exImg && exerciseImageOnly(messages))) { console.log('[AI] ' + p.name + ' saltato (stream): documento allegato'); continue; }
     const fit = i === 0 ? fitForGroq(messages, maxTokens) : { messages, maxTokens };
@@ -1822,7 +1830,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
     try {
       // 2026-12-17: un provider che non risponde non deve bloccare tutto: 18 s per la prima risposta, poi 20 s di silenzio al massimo
       const _sctl = new AbortController();
-      let _hdrTm = setTimeout(() => _sctl.abort(), 18000);
+      let _hdrTm = setTimeout(() => _sctl.abort(), Math.max(1, msLeft(_pEnd)));
       let res;
       try {
         res = await fetch(p.url, {
@@ -1851,7 +1859,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
           if (retryModel) {
             console.log('[AI] auto-riparazione (stream): ritento con "' + retryModel + '"');
             const retryRes = await fetch(p.url, {
-              method: 'POST',
+              method: 'POST', signal: AbortSignal.any([_sctl.signal, AbortSignal.timeout(Math.max(1, Math.min(lim.provMs, msLeft(lim.deadlineAt))))]),
               headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
               body: JSON.stringify({ model: retryModel, messages: fit.messages, max_tokens: fit.maxTokens, temperature, stream: true }),
             });
@@ -1887,9 +1895,11 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
       streamLoop:
       while (true) {
         let _idleTm;
+        // prima del primo testo vale anche il tempo massimo complessivo; dopo, solo il silenzio
+        const _wait = emitted ? lim.idleMs : Math.max(1, Math.min(lim.idleMs, msLeft(lim.urgent ? _pEnd : lim.deadlineAt)));
         const { done, value } = await Promise.race([
           reader.read(),
-          new Promise((_, rej) => { _idleTm = setTimeout(() => { try { _sctl.abort(); } catch {} rej(new Error(p.name + ' silenzio 20 s')); }, 20000); }),
+          new Promise((_, rej) => { _idleTm = setTimeout(() => { try { _sctl.abort(); } catch {} rej(new Error(p.name + ' silenzio ' + Math.round(_wait / 1000) + ' s')); }, _wait); }),
         ]).finally(() => clearTimeout(_idleTm));
         if (done) break;
         buf += dec.decode(value, { stream: true });
@@ -1975,7 +1985,7 @@ async function classifyNeedsFreshData(userText, providers) {
       callWithFallback(
         [{ ...providers[0], model: ACTIVE_FAST }, ...providers.slice(1)],
         [{ role: 'system', content: FRESH_CLASSIFIER_PROMPT }, { role: 'user', content: t }],
-        400, 0, ACTIVE_FAST
+        400, 0, ACTIVE_FAST, Date.now() + 4500
       ),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4500)),
     ]);
@@ -2047,7 +2057,7 @@ async function routeIntent(messages, userText, providers) {
       callWithFallback(
         [{ ...providers[0], model: ACTIVE_FAST }, ...providers.slice(1)],
         [{ role: 'system', content: INTENT_ROUTER_PROMPT }, { role: 'user', content: input }],
-        400, 0, ACTIVE_FAST
+        400, 0, ACTIVE_FAST, Date.now() + 4000
       ),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000)),
     ]);
@@ -2266,6 +2276,14 @@ function refusalAppend(acc, messages) {
 function hx(t, messages, intent) { t = medGuard(cleanOutText(t), messages); t = refusalGuard(t, messages); t = medStopGuard(t, messages); t = genderGuard(t, intent); return t + helpAppend(t, messages, ''); }
 // Messaggio fisso se TUTTI i modelli falliscono su un messaggio di crisi: la persona non resta mai senza risposta
 const CRISIS_FALLBACK_TEXT = 'Mi dispiace, ho avuto un problema tecnico proprio adesso, ma non voglio lasciarti senza una risposta. Quello che stai vivendo conta. Se stai pensando di farti del male o sei in pericolo, chiama subito il 112. Puoi anche parlare con una persona vera di Telefono Amico Italia al 02 2327 2327 (anche su WhatsApp al 324 011 7252). Se il problema riguarda la salute o dei farmaci (anche sospenderli), parlane con il tuo medico o chiama il 118. Scrivimi di nuovo tra un momento: sono qui.';
+// 2026-12-25: stesso testo delle ultime due domande usato da helpAppend; failOrHelp evita che Agente e Multi-AI mostrino solo un errore a chi e' in difficolta'
+function recentNeeds(messages) { return helpNeeds((messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ')); }
+function failOrHelp(send, messages, err) {
+  if (!recentNeeds(messages).any) { send(err); return; }
+  console.log('[AI] motori non disponibili su messaggio di crisi: invio il messaggio fisso con i numeri di aiuto');
+  send({ type: 'token', token: CRISIS_FALLBACK_TEXT + helpAppend(CRISIS_FALLBACK_TEXT, messages, '') });
+  send({ type: 'done' });
+}
 // Seconda rete di sicurezza per Best-of-N: se i modelli ammettono di non avere dati
 // aggiornati, oppure sui numeri (punteggi, prezzi, date) sono in netto disaccordo,
 // il dato quasi certamente e' "in tempo reale": si cerca sul web prima della sintesi.
@@ -2794,6 +2812,7 @@ export default async function handler(req) {
 }
 
 async function handlerCore(req) {
+  const _reqT0 = Date.now();
   const _info = REQINFO.get(req) || {};
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-ainstain-test, x-ainstain-solo-riservati, x-ainstain-solo' };
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers: cors });
@@ -3199,6 +3218,7 @@ async function handlerCore(req) {
     const disclaimedMessages = applySensitiveDisclaimer(messages, userText);
     const multiNeedsWeb = needsWeb;
     const readable = makeSSE(async (send) => {
+      const _mDl = isUrgent(recentNeeds(messages)) ? Date.now() + URGENT_CALL_MS : Date.now() + 45000;
       let multiMessages = disclaimedMessages;
       let multiWebCtx = '';
       if (multiNeedsWeb) {
@@ -3210,7 +3230,7 @@ async function handlerCore(req) {
       if (multiMode === 'fast') {
         send({ type: 'multi_start', models: MULTI_MODELS.map(m => m.name) });
         const race = MULTI_MODELS.map(m =>
-          callWithFallback([{ ...providers[0], model: m.id }], multiMessages, maxTokens, temperature, m.id)
+          callWithFallback([{ ...providers[0], model: m.id }], multiMessages, maxTokens, temperature, m.id, _mDl)
             .then(r => r && r.text ? { model: m, text: r.text } : Promise.reject())
             .catch(() => null)
         );
@@ -3221,7 +3241,7 @@ async function handlerCore(req) {
             { const _h = hx(result.text, messages, typeof _intent !== 'undefined' ? _intent : null); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
             send({ type: 'done' });
           }
-        } catch { send({ type: 'error', message: 'Tutti i modelli hanno fallito' }); }
+        } catch { failOrHelp(send, messages, { type: 'error', message: 'Tutti i modelli hanno fallito' }); }
 
       } else {
         // Best: tutti in parallelo + giudice
@@ -3242,7 +3262,7 @@ async function handlerCore(req) {
         // come il resto del codice.
         const results = await Promise.allSettled(
           MULTI_MODELS.map(m =>
-            callWithFallback([{ ...providers[0], model: m.id }, ...providers.slice(1)], multiMessages, Math.min(maxTokens, 768), temperature, m.id)
+            callWithFallback([{ ...providers[0], model: m.id }, ...providers.slice(1)], multiMessages, Math.min(maxTokens, 768), temperature, m.id, _mDl)
               .then(r => ({ model: m.name, text: r.text, ok: !!(r.want && r.provider === r.want.provider && !(r.why && r.why.length)), why: (r.why && r.why.length) ? (r.why.join('; ') + ' → ' + r.provider) : '' }))
           )
         );
@@ -3253,14 +3273,14 @@ async function handlerCore(req) {
           // 2026-10-09: ultimo tentativo con UNA sola chiamata (contesto web accorciato) prima di arrendersi
           try {
             const slim = multiWebCtx ? injectWebContext(disclaimedMessages, multiWebCtx.slice(0, 3500)) : disclaimedMessages;
-            const lastTry = await callWithFallback(providers, slim, Math.min(maxTokens, 1200), temperature, ACTIVE_MAIN);
+            const lastTry = await callWithFallback(providers, slim, Math.min(maxTokens, 1200), temperature, ACTIVE_MAIN, _mDl);
             if (lastTry && lastTry.text) {
               send({ type: 'multi_winner', model: lastTry.model || 'GPT-OSS 120B' });
               { const _h = hx(lastTry.text, messages, typeof _intent !== 'undefined' ? _intent : null); for (let i = 0; i < _h.length; i += 4) send({ type: 'token', token: _h.slice(i, i + 4) }); }
               send({ type: 'done' }); return;
             }
           } catch (e) { console.log('[AI] ultimo tentativo fallito: ' + e.message); }
-          send({ type: 'error', message: 'Nessun modello ha risposto' }); return;
+          failOrHelp(send, messages, { type: 'error', message: 'Nessun modello ha risposto' }); return;
         }
         if (valid.length === 1) {
           send({ type: 'multi_winner', model: valid[0].model });
@@ -3305,7 +3325,7 @@ async function handlerCore(req) {
             const judgeResult = await callWithFallback(
               [{ ...providers[0], model: JUDGE_MODEL }, ...providers.slice(1)],
               [{ role: 'system', content: judgeSystemPrompt }, { role: 'user', content: judgePrompt }],
-              maxTokens, 0.3, JUDGE_MODEL
+              maxTokens, 0.3, JUDGE_MODEL, isUrgent(recentNeeds(messages)) ? Date.now() + 8000 : undefined
             );
             synthesis = judgeResult.text;
           } catch (judgeErr) {
@@ -3348,6 +3368,7 @@ async function handlerCore(req) {
   if (agentMode && !folderMode && !folderResume && !noWeb && (detectCompare(userText) || detectProductName(userText))) { console.log('[AI] Agente -> percorso scheda prodotto/confronto'); agentMode = false; }
   if (agentMode) {
     const readable = makeSSE(async (send) => {
+      const _agT0 = Date.now(), _agUrg = !folderMode && isUrgent(recentNeeds(messages));
       const sys = messages.find(m => m.role === 'system');
       const baseSystemPrompt = sys ? sys.content : 'Sei AInstAIn, un assistente AI italiano. Rispondi SEMPRE nella stessa lingua dell\'ultimo messaggio dell\'utente (italiano se la lingua non è chiara).';
       let reactSystemPrompt = folderMode ? buildFolderSystemPrompt(baseSystemPrompt) : buildReActSystemPrompt(baseSystemPrompt);
@@ -3373,7 +3394,7 @@ async function handlerCore(req) {
         try {
           send({ type: 'agent_thought', thought: 'Domanda semplice: rispondo direttamente (modalità veloce).', step: 1 });
           const _fastSys = baseSystemPrompt + (needsSensitiveDisclaimer(userText) ? SENSITIVE_DISCLAIMER_INSTRUCTION : '') + '\n\n---\nRispondi direttamente e in modo chiaro, con l\'informazione chiave nella prima frase. Se per rispondere servirebbero dati aggiornati, un calcolo preciso o un\'azione che non puoi fare qui, dillo in una frase invece di inventare. Non scrivere THOUGHT/ACTION.\n---';
-          const _fr = await callWithFallback(providers, [{ role: 'system', content: _fastSys }, ...messages.filter(m => m.role !== 'system')], maxTokens, temperature, model);
+          const _fr = await callWithFallback(providers, [{ role: 'system', content: _fastSys }, ...messages.filter(m => m.role !== 'system')], maxTokens, temperature, model, _agT0 + (_agUrg ? URGENT_CALL_MS : 20000));
           const _ft = String(_fr.text || '').trim();
           if (_ft && !looksGarbledFinal(_ft) && !/^\s*(THOUGHT|ACTION)\s*:/i.test(_ft)) {
             finalAnswer = _ft; _fastDone = true;
@@ -3440,7 +3461,7 @@ async function handlerCore(req) {
 
         let stepText;
         try {
-          const r = await callWithFallback(folderMode ? folderProviders(providers) : providers, folderMode ? reactMessages : compactObservations(reactMessages), 1100, 0.3, folderMode ? FOLDER_MODEL : model);
+          const r = await callWithFallback(folderMode ? folderProviders(providers) : providers, folderMode ? reactMessages : compactObservations(reactMessages), 1100, 0.3, folderMode ? FOLDER_MODEL : model, _agT0 + (_agUrg && step === _startStep ? URGENT_CALL_MS : 45000));
           stepText = r.text;
           lastModelUsed = r.model; lastProviderUsed = r.provider; lastR = r;
         } catch (e) {
@@ -3455,11 +3476,11 @@ async function handlerCore(req) {
           // pochi secondi, trova provider liberi e risolve da solo.
           console.log('[AI] Agente: passo fallito su entrambi i provider (' + e.message + '), ritento una volta...');
           try {
-            const r2 = await callWithFallback(folderMode ? folderProviders(providers) : providers, folderMode ? reactMessages : compactObservations(reactMessages), 1100, 0.3, folderMode ? FOLDER_MODEL : model);
+            const r2 = await callWithFallback(folderMode ? folderProviders(providers) : providers, folderMode ? reactMessages : compactObservations(reactMessages), 1100, 0.3, folderMode ? FOLDER_MODEL : model, _agT0 + (_agUrg && step === _startStep ? URGENT_CALL_MS : 45000));
             stepText = r2.text;
             lastModelUsed = r2.model; lastProviderUsed = r2.provider; lastR = r2;
           } catch (e2) {
-            send({ type: 'error', message: '⏳ I server AI gratuiti (Groq/OpenRouter) sono momentaneamente sovraccarichi — ho già ritentato automaticamente senza successo. Riprova tra qualche secondo.', overloaded: true });
+            failOrHelp(send, messages, { type: 'error', message: '⏳ I server AI gratuiti (Groq/OpenRouter) sono momentaneamente sovraccarichi — ho già ritentato automaticamente senza successo. Riprova tra qualche secondo.', overloaded: true });
             return;
           }
         }
@@ -3730,7 +3751,7 @@ async function handlerCore(req) {
             { role: 'system', content: baseSystemPrompt + '\n\nHai ragionato più volte su questa richiesta senza arrivare a una conclusione netta. Dai ORA la tua migliore risposta possibile all\'utente, SEMPRE E SOLO nella stessa lingua dell\'ultimo messaggio dell\'utente (italiano solo se la lingua non è chiara) (qualunque sia la lingua che hai usato nel ragionamento interno), usando tutto il ragionamento fatto finora. Non ripetere il formato THOUGHT/ACTION: scrivi direttamente la risposta finale come faresti normalmente in una chat. IMPORTANTE: se la domanda richiede un fatto concreto (data, prezzo, notizia, risultato) che non hai davvero recuperato in nessuna Observation qui sopra, dillo chiaramente, nella stessa lingua dell\'utente, invece di inventarlo — meglio ammettere di non aver trovato l\'informazione che darne una falsa.' },
             ...reactMessages.filter(m => m.role !== 'system')
           ];
-          const synthResult = await callWithFallback(folderMode ? folderProviders(providers) : providers, synthesisMessages, maxTokens, temperature, folderMode ? FOLDER_MODEL : model);
+          const synthResult = await callWithFallback(folderMode ? folderProviders(providers) : providers, synthesisMessages, maxTokens, temperature, folderMode ? FOLDER_MODEL : model, Math.max(_agT0 + 55000, Date.now() + 12000));
           finalAnswer = synthResult.text;
           lastModelUsed = synthResult.model; lastProviderUsed = synthResult.provider; lastR = synthResult;
         } catch (e) {
@@ -3893,6 +3914,7 @@ async function handlerCore(req) {
       // l'ultima domanda e la coda di ciò che è già stato scritto, per restare nei limiti di token del motore.
       const maxCont = Math.max(0, Math.min(5, parseInt(process.env.AUTO_CONTINUE_MAX || '3', 10) || 0));
       let acc = '', cont = 0, lastInfo = null;
+      const _urgent = isUrgent(recentNeeds(messages));
       const _emitTok = out => { if (!out) return; acc += out; send({ type: 'token', token: out }); };
       const _out = makeOut(outMode(messages, typeof _intent !== 'undefined' ? _intent : null), messages, typeof _intent !== 'undefined' ? _intent : null, _emitTok);
       for (;;) {
@@ -3905,10 +3927,12 @@ async function handlerCore(req) {
             { role: 'assistant', content: acc.slice(-4000) },
             { role: 'user', content: 'La tua risposta si è interrotta per il limite di lunghezza. Riprendi ESATTAMENTE dal punto in cui ti sei fermato (anche a metà frase), senza ripetere nulla di ciò che hai già scritto, senza introduzioni e senza scusarti. Mantieni lo stesso formato e la stessa lingua, e completa tutto ciò che la richiesta iniziale chiedeva.' }];
         }
+        const _lim = { ...streamLimits(_urgent, _reqT0), urgent: _urgent };
         const _runStream = () => streamWithFallback(providersRun, msgs, maxTokens, temperature, smartModel,
           tok => { _out.push(tok); },
           // FIX 2026-09-19: propaga quale modello/provider ha risposto davvero (tag discreto in UI e diagnosi senza aprire i log)
-          (r, i) => { reason = r; info = i; }
+          (r, i) => { reason = r; info = i; },
+          _lim
         );
         try {
           try { await _runStream(); }
@@ -3924,9 +3948,11 @@ async function handlerCore(req) {
           if (!acc.trim()) throw new Error('risposta vuota');
         } catch (e2) {
           _out.flush();
-          if (acc) throw e2;
+          // 2026-12-25: risposta interrotta a meta' su un messaggio di crisi: si chiude con i numeri di aiuto invece che con un errore
+          if (acc && !recentNeeds(messages).any) throw e2;
           const _um = (messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ');
-          if (helpNeeds(_um).any) {
+          if (acc) { reason = 'done'; console.log('[AI] risposta di crisi interrotta: chiudo con i numeri di aiuto'); }
+          else if (helpNeeds(_um).any) {
             console.log('[AI] tutti i modelli falliti su messaggio di crisi: invio il messaggio fisso con i numeri di aiuto');
             acc = CRISIS_FALLBACK_TEXT; send({ type: 'token', token: CRISIS_FALLBACK_TEXT }); reason = 'done';
           } else if (/risposta vuota/.test(String(e2 && e2.message))) {
