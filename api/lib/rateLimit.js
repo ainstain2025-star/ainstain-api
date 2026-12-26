@@ -29,6 +29,15 @@ export const abuseLimiter = new Ratelimit({
   prefix: 'ainstain:abuse',
 });
 
+// 2026-12-26: i Premium (token verificato dal server) hanno un tetto piu' alto: la voce e l'Agente fanno piu' richieste ravvicinate
+// e un IP condiviso (casa, ufficio) non deve bloccare chi ha il piano.
+export const abuseLimiterPremium = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(Number(process.env.ABUSE_LIMIT_PER_MIN_PREMIUM || 240), '1 m'),
+  analytics: true,
+  prefix: 'ainstain:abuse-prem',
+});
+
 // Limite tentativi sul codice Premium, per proteggere da brute-force.
 export const premiumAttemptLimiter = new Ratelimit({
   redis,

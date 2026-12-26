@@ -1,7 +1,7 @@
 export const config = { runtime: 'edge', maxDuration: 60 };
 
 import { jwtVerify } from 'jose';
-import { freeDailyLimiter, abuseLimiter, getClientIp } from './lib/rateLimit.js';
+import { freeDailyLimiter, abuseLimiter, abuseLimiterPremium, getClientIp } from './lib/rateLimit.js';
 import { generateImageWithFallback } from './lib/imageGen.js';
 import { loadConfig, prettyName } from './lib/modelConfig.js';
 import { logRequest, redisPipeline } from './lib/reqlog.js';
@@ -1663,6 +1663,20 @@ async function bumpDaily(key, ttl) {
 }
 function dayKey() { return new Date().toISOString().slice(0, 10); }
 
+// 2026-12-26 (obiettivo 1: non interrompersi mai): quando i motori gratuiti rispondono 429/503 si segna una "pressione" per 45 s
+// (in memoria dell'istanza e su Redis, condivisa). Con la pressione attiva Multi-AI (3 modelli + giudice = 4 chiamate) passa
+// alla chat normale (1 chiamata): meno consumo del limite di token al minuto, la risposta arriva invece di interrompersi.
+function notePressure() {
+  try { globalThis.__ainP = Date.now(); redisPipeline([['SET', 'ainstain:pressure', '1', 'EX', '45']]).catch(() => {}); } catch (e) {}
+}
+async function underPressure() {
+  try {
+    if (Date.now() - (globalThis.__ainP || 0) < 45000) return true;
+    const r = await redisPipeline([['GET', 'ainstain:pressure']]);
+    return !!(r && r[0] && r[0].result);
+  } catch (e) { return false; }
+}
+
 // Avviso per il badge del modello (6 nov 2026): verde = ha risposto il modello richiesto, giallo = ha risposto una riserva.
 function buildAlert(r) {
   if (!r || !r.want) return null;
@@ -1702,7 +1716,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
         body: JSON.stringify({ model: useModel, messages: fit.messages, max_tokens: fit.maxTokens, temperature, stream: false, ...(p.extraBody || {}) }),
         signal: _sig(),
       });
-      if (res.status === 429 || res.status === 503) { console.log('[AI] ' + p.name + ' rate limited, next...'); why.push(p.name + ' sovraccarico (' + res.status + ')'); continue; }
+      if (res.status === 429 || res.status === 503) { console.log('[AI] ' + p.name + ' rate limited, next...'); notePressure(); why.push(p.name + ' sovraccarico (' + res.status + ')'); continue; }
       if (!res.ok) {
         // FIX 2026-08-29: prima si loggava il corpo JSON grezzo dell'errore
         // dentro il messaggio — Vercel lo visualizza come testo con
@@ -1796,14 +1810,23 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
 async function streamWithFallback(providers, messages, maxTokens, temperature, model, onToken, onDone, lim = streamLimits(false, Date.now())) {
   // Groq conta max_tokens nel limite di token in uscita al minuto del modello foto: per le foto si tiene un tetto prudente (errore "Request too large ... output tokens per minute")
   if (messagesHaveImage(messages)) maxTokens = Math.min(maxTokens || 1400, 1400);
-  let _emittedAny = false;
-  const _tok = (t) => { _emittedAny = true; onToken(t); };
+  let _emittedAny = false, _partial = '', _cont = 0, _msgs = messages;
+  const _tok = (t) => { _emittedAny = true; _partial += String(t == null ? '' : t); if (_partial.length > 30000) _partial = _partial.slice(-30000); onToken(t); };
   const waits = messagesHaveImage(messages) ? [4000, 8000, 12000, 16000] : [3000, 6000, 9000];
   for (let n = 0; ; n++) {
     try {
-      return await _streamWithFallbackOnce(providers, messages, maxTokens, temperature, model, _tok, onDone, lim);
+      return await _streamWithFallbackOnce(providers, _msgs, maxTokens, temperature, model, _tok, onDone, lim);
     } catch (e) {
       if (!_emittedAny && msLeft(lim.deadlineAt) <= 0) throw (e && e.why ? e : busyError([String(e && e.message).slice(0, 90)]));
+      // 2026-12-26: la risposta si e' interrotta DOPO che il testo era partito (limite al minuto, motore caduto): invece dell'errore
+      // si chiede a un altro motore di continuare da dove si era fermata (al massimo 2 volte, entro il tempo massimo).
+      if (_emittedAny && _partial.length >= 40 && _cont < 2 && msLeft(lim.deadlineAt) > 5000) {
+        _cont++;
+        console.log('[AI] risposta interrotta a ' + _partial.length + ' car (' + String(e && e.message).slice(0, 80) + '): continuo con un altro motore (' + _cont + '/2)');
+        _msgs = [...messages, { role: 'assistant', content: _partial }, { role: 'user', content: '(La tua risposta precedente si e\' interrotta per un problema tecnico. Continua esattamente da dove ti sei fermato, senza ripetere quanto hai gia\' scritto, senza scuse e senza introduzioni: riprendi la frase interrotta e concludi.)' }];
+        await new Promise(r => setTimeout(r, 1500 * _cont));
+        continue;
+      }
       const w = e && e.why;
       const onlyBusy = Array.isArray(w) && w.length > 0 && w.every(x => /\((?:429|503)\)|sovraccarico/i.test(String(x)));
       if (_emittedAny || !onlyBusy || n >= waits.length || waits[n] >= msLeft(lim.deadlineAt)) throw e;
@@ -1839,7 +1862,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
           body: JSON.stringify({ model: useModel, messages: _exImgHere ? mistralImgMsgs(fit.messages) : fit.messages, max_tokens: fit.maxTokens, temperature, stream: true, ...(p.extraBody || {}) }),
         });
       } finally { clearTimeout(_hdrTm); }
-      if (res.status === 429 || res.status === 503) { let _m = ''; try { _m = (await res.text()).replace(/\s+/g, ' ').slice(0, 160); } catch {} console.log('[AI] ' + p.name + ' rate limited, next... ' + _m); why.push(p.name + ' sovraccarico (' + res.status + ')' + (_m ? ' ' + _m : '')); continue; }
+      if (res.status === 429 || res.status === 503) { let _m = ''; try { _m = (await res.text()).replace(/\s+/g, ' ').slice(0, 160); } catch {} console.log('[AI] ' + p.name + ' rate limited, next... ' + _m); notePressure(); why.push(p.name + ' sovraccarico (' + res.status + ')' + (_m ? ' ' + _m : '')); continue; }
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');
         let readableMsg = errBody.slice(0, 200);
@@ -2835,10 +2858,11 @@ async function handlerCore(req) {
 
   // ── NUOVO: rate limit anti-abuso, per IP, vale per TUTTI (anche Premium) ──
   try {
-    const abuseCheck = await abuseLimiter.limit(clientIp);
+    const abuseCheck = await (isPremiumServer ? abuseLimiterPremium : abuseLimiter).limit(clientIp);
     if (!abuseCheck.success) {
-      return new Response(JSON.stringify({ error: 'Troppe richieste in poco tempo. Rallenta un attimo.', rateLimited: true }), {
-        status: 429, headers: { ...cors, 'Content-Type': 'application/json' },
+      const _ra = Math.max(1, Math.min(60, Math.ceil(((abuseCheck.reset || (Date.now() + 15000)) - Date.now()) / 1000)));
+      return new Response(JSON.stringify({ error: 'Troppe richieste in poco tempo. Rallenta un attimo.', rateLimited: true, retryAfter: _ra }), {
+        status: 429, headers: { ...cors, 'Content-Type': 'application/json', 'Retry-After': String(_ra) },
       });
     }
   } catch (e) {
@@ -3185,6 +3209,18 @@ async function handlerCore(req) {
     }
   }
 
+  // 2026-12-26 (priorita' 1, shopping): il ramo Multi-AI risponde PRIMA della lettura dei link e delle schede prodotto/confronto,
+  // quindi con Multi-AI (predefinito per i Premium) un link di negozio incollato in chat non veniva letto e le fonti venivano inventate.
+  // Con un link, un confronto o il nome di un prodotto si passa al percorso normale, che legge le pagine (come gia' fa l'Agente).
+  if (multiMode && !noWeb && !folderResume && !_svc && (userUrlsOf(userText).length || detectCompare(userText) || detectProductName(userText))) {
+    console.log('[AI] Multi-AI -> percorso link/confronto/scheda prodotto (pagine lette)');
+    multiMode = null;
+  }
+
+  if (multiMode && !_svc && await underPressure()) {
+    console.log('[AI] motori sotto pressione (429 recenti): Multi-AI -> chat normale per non interrompere la risposta');
+    multiMode = null;
+  }
   console.log('[AI] premium=' + isPremiumServer + ' agentMode=' + agentMode + ' multiMode=' + multiMode + ' smartModel=' + smartModel);
 
   // ══════════════════════════════════════════════════════════════════════
