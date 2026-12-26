@@ -13,12 +13,14 @@ const json = (o, s) => new Response(JSON.stringify(o), { status: s || 200, heade
 export default async function handler(req) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
-  if (process.env.BYOK_ENABLED !== '1') return json({ error: 'non attivo' }, 404);
 
   const h = req.headers.get('authorization') || '';
   const t = h.startsWith('Bearer ') ? h.slice(7) : '';
   let ok = false;
-  try { if (t && process.env.JWT_SECRET) { const { payload } = await jwtVerify(t, new TextEncoder().encode(process.env.JWT_SECRET)); ok = payload.acc === true; } } catch {}
+  let em = '';
+  try { if (t && process.env.JWT_SECRET) { const { payload } = await jwtVerify(t, new TextEncoder().encode(process.env.JWT_SECRET)); ok = payload.acc === true; em = String(payload.email || '').toLowerCase(); } } catch {}
+  const tester = String(process.env.BYOK_TEST_EMAILS || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean).includes(em);
+  if (process.env.BYOK_ENABLED !== '1' && !tester) return json({ error: 'non attivo' }, 404);
   if (!ok) return json({ error: 'Accedi prima con la tua email.', needLogin: true }, 401);
 
   try {

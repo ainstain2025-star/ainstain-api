@@ -1537,6 +1537,10 @@ async function verifyAccountToken(req) {
     return payload.acc === true ? payload : null;
   } catch { return null; }
 }
+function byokTester(email) {
+  if (!email) return false;
+  return String(process.env.BYOK_TEST_EMAILS || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean).includes(String(email).toLowerCase());
+}
 function readUserGroqKey(req) {
   const k = (req.headers.get('x-ainstain-groq-key') || '').trim();
   return /^gsk_[A-Za-z0-9]{20,200}$/.test(k) ? k : '';
@@ -2920,12 +2924,15 @@ async function handlerCore(req) {
 
   // ── 2026-12-26 BYOK: con l'interruttore acceso, chi non e' Premium deve avere account + chiave Groq personale ──
   let _byok = '';
-  if (byokOn() && !isPremiumServer && !_isTestReq) {
+  if (!isPremiumServer && !_isTestReq && (byokOn() || process.env.BYOK_TEST_EMAILS)) {
     const _acc = await verifyAccountToken(req);
-    if (!_acc) return new Response(JSON.stringify({ error: 'Per usare AInstAIn registrati o accedi con la tua email.', needLogin: true }), { status: 401, headers: { ...cors, 'Content-Type': 'application/json' } });
-    _byok = readUserGroqKey(req);
-    if (!_byok) return new Response(JSON.stringify({ error: 'Attiva il tuo motore gratuito: manca la tua chiave Groq.', needKey: true }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
-    _info.byok = true;
+    // BYOK_TEST_EMAILS (facoltativa): elenco di email che provano il nuovo piano Free PRIMA del lancio; per tutti gli altri nulla cambia.
+    if (byokOn() || byokTester(_acc && _acc.email)) {
+      if (!_acc) return new Response(JSON.stringify({ error: 'Per usare AInstAIn registrati o accedi con la tua email.', needLogin: true }), { status: 401, headers: { ...cors, 'Content-Type': 'application/json' } });
+      _byok = readUserGroqKey(req);
+      if (!_byok) return new Response(JSON.stringify({ error: 'Attiva il tuo motore gratuito: manca la tua chiave Groq.', needKey: true }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
+      _info.byok = true;
+    }
   }
 
   // ── 2026-10-14: lettura del corpo PRIMA del tetto Free, per rispondere subito (senza consumare quota)
