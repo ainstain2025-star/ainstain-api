@@ -1496,7 +1496,7 @@ function makeSSE(fn) {
       // FIX: prima, se fn() falliva (es. tutti i provider AI non disponibili),
       // lo stream si chiudeva silenziosamente senza mandare nulla al client,
       // che restava con una bolla vuota senza nessun messaggio di errore.
-      try { send({ type: 'error', message: e && e.message ? e.message : 'Errore imprevisto del server.', ...(e && e.why ? { detail: e.why } : {}) }); } catch {}
+      try { send({ type: 'error', message: byokMsg(e) || (e && e.message ? e.message : 'Errore imprevisto del server.'), ...(e && e.why ? { detail: e.why } : {}) }); } catch {}
     } finally {
       w.close();
     }
@@ -1521,6 +1521,32 @@ async function verifyPremiumToken(req) {
   } catch {
     return false; // token assente, scaduto o manomesso
   }
+}
+
+// ── 2026-12-26 BYOK ("il tuo motore gratuito"): il piano Free usa la quota Groq PERSONALE dell'utente ──
+// Interruttore: BYOK_ENABLED=1 su Vercel. Spento (default) il comportamento e' IDENTICO a prima.
+// Acceso: senza Premium serve un account (token con acc:true) E una chiave Groq personale nell'intestazione x-ainstain-groq-key.
+// La chiave NON viene mai salvata ne' scritta nei log; con essa si usa SOLO Groq (nessun ripiego sulla nostra catena).
+function byokOn() { return process.env.BYOK_ENABLED === '1'; }
+async function verifyAccountToken(req) {
+  const auth = req.headers.get('authorization') || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+  if (!token || !process.env.JWT_SECRET) return null;
+  try {
+    const { payload } = await jwtVerify(token, new TextEncoder().encode(process.env.JWT_SECRET));
+    return payload.acc === true ? payload : null;
+  } catch { return null; }
+}
+function readUserGroqKey(req) {
+  const k = (req.headers.get('x-ainstain-groq-key') || '').trim();
+  return /^gsk_[A-Za-z0-9]{20,200}$/.test(k) ? k : '';
+}
+function byokMsg(e) {
+  const w = e && Array.isArray(e.why) ? e.why.join(' | ') : '';
+  if (!/GroqUtente/.test(w)) return null;
+  if (/\b(401|403)\b|invalid.?api.?key|unauthori[sz]ed/i.test(w)) return 'La tua chiave Groq non e\' stata accettata (non valida o revocata). Controllala in console.groq.com/keys e inseriscila di nuovo in AInstAIn.';
+  if (/\b429\b|rate.?limit|quota/i.test(w)) return 'Hai raggiunto il limite gratuito del TUO account Groq (al minuto o al giorno). Si ricarica da solo: riprova tra poco. AInstAIn non usa le sue risorse per il piano Free.';
+  return 'Il tuo motore Groq non ha risposto in questo momento. Riprova tra poco; se persiste, controlla la chiave in AInstAIn.';
 }
 
 // ── Validazione risposta ────────────────────────────────────────────
@@ -1638,10 +1664,12 @@ function isBlockedAccountError(status, message) {
   return false;
 }
 function markBlocked(name, message) {
+  if (name === 'GroqUtente') return; // BYOK: un problema della chiave di un utente non deve mai bloccare il motore per gli altri
   blockedUntil.set(name, Date.now() + 10 * 60 * 1000);
   console.log('[AI] ⛔ ACCOUNT BLOCCATO su ' + name + ' (limite di spesa o fatturazione): ' + String(message || '').slice(0, 160) + ' — provider saltato per 10 minuti. CONTROLLA la console del provider.');
 }
 function isSkippedBlocked(name) {
+  if (name === 'GroqUtente') return false;
   const t = blockedUntil.get(name);
   if (!t) return false;
   if (Date.now() > t) { blockedUntil.delete(name); return false; }
@@ -2837,7 +2865,7 @@ export default async function handler(req) {
 async function handlerCore(req) {
   const _reqT0 = Date.now();
   const _info = REQINFO.get(req) || {};
-  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-ainstain-test, x-ainstain-solo-riservati, x-ainstain-solo' };
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-ainstain-test, x-ainstain-solo-riservati, x-ainstain-solo, x-ainstain-groq-key' };
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers: cors });
   if (req.method !== 'POST')  return new Response('Method not allowed', { status: 405, headers: cors });
 
@@ -2867,6 +2895,16 @@ async function handlerCore(req) {
     }
   } catch (e) {
     console.log('[ratelimit] abuseLimiter non disponibile, richiesta passata comunque:', e.message);
+  }
+
+  // ── 2026-12-26 BYOK: con l'interruttore acceso, chi non e' Premium deve avere account + chiave Groq personale ──
+  let _byok = '';
+  if (byokOn() && !isPremiumServer && !_isTestReq) {
+    const _acc = await verifyAccountToken(req);
+    if (!_acc) return new Response(JSON.stringify({ error: 'Per usare AInstAIn registrati o accedi con la tua email.', needLogin: true }), { status: 401, headers: { ...cors, 'Content-Type': 'application/json' } });
+    _byok = readUserGroqKey(req);
+    if (!_byok) return new Response(JSON.stringify({ error: 'Attiva il tuo motore gratuito: manca la tua chiave Groq.', needKey: true }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
+    _info.byok = true;
   }
 
   // ── 2026-10-14: lettura del corpo PRIMA del tetto Free, per rispondere subito (senza consumare quota)
@@ -2942,7 +2980,7 @@ async function handlerCore(req) {
     }
   } catch {}
   // ── NUOVO: tetto giornaliero solo per utenti Free (i Premium non hanno questo limite) ──
-  if (!isPremiumServer && !_svc && !_isTestReq) {
+  if (!isPremiumServer && !_svc && !_isTestReq && !_byok) {
     try {
       const freeCheck = await freeDailyLimiter.limit(clientIp);
       if (!freeCheck.success) {
@@ -2980,7 +3018,7 @@ async function handlerCore(req) {
   // 2026-11-01: modalità cartella — solo Premium (anche Premium limitato), solo con l'Agente, mai per richieste di servizio.
   const folderMode   = body.folderMode === true && agentMode && !!isPremiumServer && !_svc;
   const folderResume = folderMode && body.agentResume && typeof body.agentResume === 'object' ? body.agentResume : null;
-  let multiMode     = isPremiumServer ? (body.multiMode || null) : null;
+  let multiMode     = (isPremiumServer || _byok) ? (body.multiMode || null) : null;
   const temperature = body.temperature != null ? body.temperature : 0.7;
   const maxTokens   = body.max_tokens || 4096;
 
@@ -2989,12 +3027,15 @@ async function handlerCore(req) {
   // Opzionale: se assente, la generazione immagine usa solo Pollinations
   // (come prima, ma ora con verifica reale invece che alla cieca).
   const hfKey     = process.env.HUGGINGFACE_API_KEY;
-  if (!groqKey) return new Response(JSON.stringify({ error: 'GROQ_API_KEY mancante' }), { status: 500, headers: { ...cors, 'Content-Type': 'application/json' } });
+  if (!groqKey && !_byok) return new Response(JSON.stringify({ error: 'GROQ_API_KEY mancante' }), { status: 500, headers: { ...cors, 'Content-Type': 'application/json' } });
 
   let providers  = getProviders(process.env);
   // 2026-12-03: (1) Cloudflare va in FONDO alla catena chat: la sua quota (10.000 neuron/giorno) e' condivisa con la generazione e la modifica
   // delle immagini, quindi la chat la usa solo se tutti gli altri provider hanno fallito. Groq resta primo (il codice multi-modello usa providers[0]).
   providers = [...providers.filter(p => p.name !== 'Cloudflare'), ...providers.filter(p => p.name === 'Cloudflare')];
+  // 2026-12-26 BYOK: il piano Free usa SOLO Groq con la chiave dell'utente (router, giudice e Multi-AI compresi, perche' usano providers[0]).
+  // Nessun ripiego sulla nostra catena: se Groq risponde 429/401 lo si dice all'utente (vedi byokMsg).
+  if (_byok) providers = [{ ...PROVIDER_CHAIN[0], name: 'GroqUtente', apiKey: _byok, byok: true }];
   // (2) Intestazione di TEST: se su Vercel esiste TEST_TOKEN e la richiesta porta x-ainstain-test uguale a TEST_TOKEN, la richiesta NON usa
   // Groq ne' Cloudflare (le quote dei clienti). Usare la modalita' singola: i modelli multi-modello sono nomi Groq. Senza TEST_TOKEN la funzione e' spenta.
   // Per escludere anche Groq e Cloudflare serve in piu' l'intestazione x-ainstain-solo-riservati: 1 (di default un test usa la catena normale).
@@ -3028,6 +3069,18 @@ async function handlerCore(req) {
         error: 'Hai usato tutte le sessioni Agente di oggi (' + capAg + '). Puoi continuare con la chat normale; l\'Agente si ricarica domani.',
         rateLimited: true, agentCapReached: true,
       }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } });
+    }
+  }
+  // 2026-12-26 BYOK: Multi-AI e Agente sulla quota dell'utente, ma con pochi usi al giorno (consumano molto di piu' della chat)
+  if (_byok && multiMode && !_svc) {
+    const nBm = await bumpDaily('ainstain:cap:byok-multi:' + dayKey() + ':' + clientIp);
+    if (nBm > parseInt(process.env.BYOK_CAP_MULTI || '3', 10)) { multiMode = null; console.log('[cap] byok: Multi-AI oltre tetto, passo alla chat normale'); }
+  }
+  if (_byok && agentMode && !_svc && !folderResume) {
+    const nBa = await bumpDaily('ainstain:cap:byok-agent:' + dayKey() + ':' + clientIp);
+    const capBa = parseInt(process.env.BYOK_CAP_AGENT || '3', 10);
+    if (nBa > capBa) {
+      return new Response(JSON.stringify({ error: 'Nel piano Free puoi usare l\'Agente ' + capBa + ' volte al giorno. Passa a Premium per sessioni complete.', rateLimited: true, agentCapReached: true }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } });
     }
   }
   // 2026-10-24: PREMIUM_LIMITED — Sintesi Multi-AI a numero chiuso al giorno; oltre il tetto si risponde con la chat normale
@@ -3932,7 +3985,7 @@ async function handlerCore(req) {
       let providersRun = providers;
       if (PHYS_RE.test(String(userText || '')) && /\d/.test(String(userText || '')) && !messagesHaveImage(messages)) {
         const RANK = { Groq: 0, Cloudflare: 1, SambaNova: 2, 'OVH-Llama': 3, 'OVH-DeepSeek': 3, Scaleway: 3, OpenRouter: 4, Gemini: 5 };
-        providersRun = providers.map(p => p.name === 'Groq' ? { ...p, extraBody: { ...(p.extraBody || {}), reasoning_effort: 'high' } } : p)
+        providersRun = providers.map(p => (p.name === 'Groq' || p.name === 'GroqUtente') ? { ...p, extraBody: { ...(p.extraBody || {}), reasoning_effort: 'high' } } : p)
           .sort((a, b) => (RANK[a.name] ?? 9) - (RANK[b.name] ?? 9));
         const calc = await Promise.race([calcPrepass(providersRun, userText, smartModel), new Promise(r => setTimeout(() => r(null), 7000))]); // al massimo 7 s di attesa per il calcolatore
         if (calc) {
