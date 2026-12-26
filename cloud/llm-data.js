@@ -27,7 +27,7 @@ window.LLM_DATA={
    "license": "Pesi aperti, termini specifici",
    "cls": "G",
    "uso": "Sì, già in uso",
-   "free": "Sì: Groq gpt-oss-120b e 20b, per ciascuno 30 richieste/min, 1.000/giorno, 8.000 token/min, 200.000 token/giorno; Cloudflare dentro i 10.000 neuron/giorno; OpenRouter gpt-oss-120b:free (scheda attiva, host non indicati); SambaNova gpt-oss-120b (20 richieste/giorno).",
+   "free": "Sì: Groq gpt-oss-120b e 20b, per ciascuno 10 richieste/min, 100/giorno, 8.000 token/min, 200.000 token/giorno; Cloudflare dentro i 10.000 neuron/giorno; OpenRouter gpt-oss-120b:free (scheda attiva, host non indicati); SambaNova gpt-oss-120b (20 richieste/giorno).",
    "paid": "Per M token in/out. 120B: Groq $0.33/$0.71, Together $0.15/$0.60, Fireworks $0.15/$0.60, Cloudflare $0.35/$0.75, Cerebras $0.35/$0.75. 20B: Groq $0.17/$0.36, Cloudflare $0.20/$0.30; Fireworks: non pubblicato nella pagina prezzi letta.",
    "via": "Groq (principale), Cloudflare, OpenRouter",
    "provider": "Groq · Cloudflare · OpenRouter",
@@ -427,7 +427,7 @@ window.LLM_DATA={
    "license": "Molti pesi aperti + servizi hosted",
    "cls": "G",
    "uso": "Sì, già in uso",
-   "free": "Sì: Groq qwen3.8-27b (preview): 30 richieste/min, 1.000/giorno, 8.000 token/min, 200.000 token/giorno; OpenRouter ha la scheda qwen3-coder:free (host non indicati nella pagina letta); Alibaba Model Studio 1M token di quota gratuita per 90 giorni, solo Singapore. Cerebras: solo prova con $5.",
+   "free": "Sì: Groq qwen3.8-27b (preview): 10 richieste/min, 100/giorno, 8.000 token/min, 200.000 token/giorno; OpenRouter ha la scheda qwen3-coder:free (host non indicati nella pagina letta); Alibaba Model Studio 1M token di quota gratuita per 90 giorni, solo Singapore. Cerebras: solo prova con $5.",
    "paid": "Per M token in/out: Groq qwen3.8-27b $0.80/$4.00; Cloudflare $0.45/$3.20; Alibaba qwen4-max $1.5/$4.5, qwen3.8-max $2/$6, qwen3.7-plus $0.4/$1.6 fino a 256k (listino prima delle promo); Together Qwen3.8-Flash $0.15/$0.47, Qwen3.7-Max $2.50/$7.50; Fireworks Qwen 3.8 Max $2/$6. Prezzo Cerebras per Qwen: non pubblicato nelle pagine lette.",
    "via": "Groq (principale), OpenRouter",
    "provider": "Groq · OpenRouter · Alibaba Model Studio",
@@ -967,11 +967,11 @@ window.LLM_DATA={
    "tipo": "Inference API",
    "cls": "G",
    "uso": "Sì, già in uso (principale)",
-   "free": "Sì, per gpt-oss-120b, gpt-oss-20b e qwen3.8-27b: 30 richieste/min, 1.000/giorno, 8.000 token/min, 200.000 token/giorno (valori della tabella base; quelli esatti nella pagina Limits dell'account).",
+   "free": "Sì, per gpt-oss-120b, gpt-oss-20b e qwen3.8-27b: 10 richieste/min, 100/giorno, 8.000 token/min, 200.000 token/giorno (tabella base della pagina ufficiale rate-limits, verificata 26/12/2026: la pagina riporta una sola tabella, indicata per il piano Developer, e rimanda alla pagina Limits dell'account per i valori esatti; prima del 26/12 il file indicava 30 richieste/min e 1.000/giorno). Anche gpt-oss-safeguard-20b: 3 richieste/min, 100/giorno, 2.000 token/min, 200.000 token/giorno.",
    "paid": "Developer: 250.000 token/min e 1.000 richieste/min; per M token in/out: gpt-oss-120b $0.33/$0.71, gpt-oss-20b $0.17/$0.36, qwen3.8-27b $0.80/$4.00.",
    "giudizio": "Il passaggio a pagamento è la leva più forte per togliere i limiti.",
    "emb": "In uso",
-   "ver": "2026-12-03"
+   "ver": "2026-12-26"
   },
   {
    "name": "Cerebras Inference",
@@ -979,11 +979,11 @@ window.LLM_DATA={
    "tipo": "Inference API",
    "cls": "Y",
    "uso": "Sì, da valutare",
-   "free": "Nessun piano gratuito permanente: prova con $5 dopo aver aggiunto un metodo di pagamento, validi 30 giorni. Limiti di prova (gpt-oss-120b e qwen-3.8-27b): 5 richieste/min, 30.000 token/min non in cache, 1M token/ora e al giorno.",
-   "paid": "gpt-oss-120b $0.35/$0.75 per M token; Qwen 3.8 27B: non pubblicato nelle pagine lette.",
+   "free": "Nessun piano gratuito permanente: prova con $5 dopo aver aggiunto un metodo di pagamento verificato, validi 30 giorni. Limiti di prova (pagina ufficiale rate-limits, 26/12/2026): gpt-oss-120b 5 richieste/min, 30.000 token/min non in cache, 1M token/ora e al giorno; inkling-2-small 15 richieste/min, 30.000 token/min non in cache, 1M token/ora e al giorno; qwen-3.8-27b 300 richieste/min, 150.000 token/min non in cache, nessun limite orario/giornaliero indicato (token/min totali temporaneamente 750.000).",
+   "paid": "gpt-oss-120b $0.35/$0.75 per M token (dato dal file precedente; la pagina limiti non riporta prezzi e rimanda a cerebras.ai/pricing, non riletta); inkling-2-small e Qwen 3.8 27B: non pubblicato nelle pagine lette.",
    "giudizio": "Utile come riserva veloce; da non contare tra i gratuiti.",
    "emb": "Valutato",
-   "ver": "2026-12-03"
+   "ver": "2026-12-26"
   },
   {
    "name": "SambaNova Cloud",
@@ -1099,11 +1099,11 @@ window.LLM_DATA={
    "tipo": "API diretta",
    "cls": "G",
    "uso": "Sì, da attivare",
-   "free": "Fonti ufficiali in contrasto (3/12/2026): la pagina 'Usage and rate limits' dice che la modalità Free non include uso API (errore 402); il Centro assistenza parla ancora di modalità gratuita predefinita con limiti bassi. Limiti numerici: non pubblicati. Da provare con la nostra chiave.",
+   "free": "Pagina ufficiale 'Usage and rate limits' riletta il 26/12/2026: la modalità Free include solo una quota mensile per Vibe e Studio, NESSUN uso API (richieste con chiave API rifiutate con 402, codice 2314) finché non si attiva il prepagato o un piano Pro/Max/Team. Il Centro assistenza (non riletto) in precedenza parlava ancora di modalità gratuita con limiti bassi. Limiti numerici: non pubblicati (Admin Panel > API > Rate limits). Da provare con la nostra chiave.",
    "paid": "Per M token in/out: Ministral 3 3B $0.10/$0.10, 8B $0.15/$0.15, 14B $0.20/$0.20; Small 4 $0.15/$0.60; Large 4 $0.70/$2.10; Codestral, Large 3, Medium 3.5: non pubblicato nella pagina letta.",
    "giudizio": "Unico fornitore con hosting UE: utile per il GDPR.",
    "emb": "In uso",
-   "ver": "2026-12-03"
+   "ver": "2026-12-26"
   },
   {
    "name": "DeepSeek API",
@@ -1151,7 +1151,7 @@ window.LLM_DATA={
    "paid": "Oltre la quota (piano Workers Paid): $0.011 per 1.000 neuron. Per M token: gpt-oss-120b $0.35/$0.75; Llama 3.3 70B $0.293/$2.253; Qwen 3.8 27B $0.45/$3.20; Gemma 4 26B $0.10/$0.30. Diversi modelli dismessi il 20/11/2026.",
    "giudizio": "Ottimo come riserva: quota giornaliera piccola.",
    "emb": "In uso",
-   "ver": "2026-12-03"
+   "ver": "2026-12-26"
   },
   {
    "name": "Z.ai (Zhipu AI)",
@@ -1163,7 +1163,7 @@ window.LLM_DATA={
    "paid": "Per M token in/out: GLM-5.4 e 5.3 $1.40/$4.40; GLM-5.3-Flash $0.15/$0.50; GLM-4.5-Air $0.20/$1.10.",
    "giudizio": "Solo per richieste senza dati sensibili.",
    "emb": "In integrazione",
-   "ver": "2026-12-03"
+   "ver": "2026-12-26"
   },
   {
    "name": "NVIDIA build.nvidia.com",
