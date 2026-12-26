@@ -1819,6 +1819,27 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
             }
           } catch {}
         }
+        // 2026-12-26: gpt-oss-120b e' un modello "ragionante": con pochi token (titolo 24, controllo 110) o a volte anche con molti, il ragionamento
+        // puo' consumare tutto il budget e il testo arriva VUOTO (visto nei log delle 12:51: Groq vuoto, poi tutti gli altri motori occupati -> 500).
+        // Prima di passare ai motori di riserva (quasi sempre gia' al limite) si ritenta UNA volta Groq con ragionamento basso e piu' token.
+        if (i === 0 && /^Groq/.test(p.name) && !text.trim()) {
+          try {
+            const rg = await fetch(p.url, {
+              method: 'POST',
+              headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
+              body: JSON.stringify({ model: useModel, messages: fit.messages, max_tokens: Math.min((fit.maxTokens || 300) + 400, 4096), temperature, stream: false, ...(p.extraBody || {}), reasoning_effort: 'low' }),
+              signal: _sig(),
+            });
+            if (rg.ok) {
+              const rgd = await rg.json();
+              const rgt = rgd.choices?.[0]?.message?.content || '';
+              if (!looksLikeInvalidCompletion(rgt)) {
+                console.log('[AI] Groq vuoto: ritento con ragionamento basso riuscito');
+                return { text: rgt, provider: p.name, model: useModel, want, why };
+              }
+            }
+          } catch {}
+        }
         why.push(p.name + ': risposta non valida');
         continue;
       }
