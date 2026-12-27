@@ -3046,7 +3046,9 @@ async function handlerCore(req) {
   // 2026-11-01: modalità cartella — solo Premium (anche Premium limitato), solo con l'Agente, mai per richieste di servizio.
   const folderMode   = body.folderMode === true && agentMode && !!isPremiumServer && !_svc;
   const folderResume = folderMode && body.agentResume && typeof body.agentResume === 'object' ? body.agentResume : null;
-  let multiMode     = (isPremiumServer || _byok) ? (body.multiMode || null) : null;
+  // 2026-12-27: con la chiave Groq dell'utente (Free) Multi-AI e' spento: fa 4 chiamate per messaggio e manda subito in limite (429)
+  // la quota di un account nuovo (log 14:23: Best-of-N 0/3, errore 500). Resta per i Premium. BYOK_MULTI=1 lo riaccende.
+  let multiMode     = (isPremiumServer || (_byok && process.env.BYOK_MULTI === '1')) ? (body.multiMode || null) : null;
   const temperature = body.temperature != null ? body.temperature : 0.7;
   const maxTokens   = body.max_tokens || 4096;
 
