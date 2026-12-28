@@ -1,0 +1,40 @@
+// teslai/modelli.js — catalogo dei MODELLI (28 dic 2026). Non coincide con l'elenco dei modelli usati da AInstAIn: è il catalogo ampio da cui TeslAI
+// sceglie. Il router deve contenere solo i modelli che dimostrano un vantaggio concreto.
+// Campi: produttore e paese, famiglia, priorità di PROVA (P1/P2: non è una classifica di qualità), gruppi operativi, fornitori con lo stato della verifica.
+// stato fornitore: 'verificato' (visto in un elenco o in una pagina ufficiale), 'a-pagamento', 'solo-prova' (credito che finisce),
+//   'non-usabile' (ToS o limiti incompatibili con un servizio pubblico), 'da-verificare' (nome citato da qualcuno, NON controllato).
+// inferenza: dove avviene l'elaborazione, se nota. "ignota" = non verificato.
+export const MODELLI = [
+  { id: 'openai/gpt-oss-120b', nome: 'GPT-OSS 120B', produttore: 'OpenAI', paese: 'USA', famiglia: 'gpt-oss', priorita: 'P1', gruppi: ['B', 'A', 'E'], uso: 'in uso',
+    fornitori: [ { f: 'groq', stato: 'verificato' }, { f: 'cloudflare', stato: 'verificato' }, { f: 'ovh', stato: 'verificato', nota: 'Francia' }, { f: 'scaleway', stato: 'a-pagamento', nota: '0,15 / 0,60 € per milione di token in/out' } ] },
+  { id: 'openai/gpt-oss-20b', nome: 'GPT-OSS 20B', produttore: 'OpenAI', paese: 'USA', famiglia: 'gpt-oss', priorita: 'P1', gruppi: ['D', 'E'], uso: 'in uso',
+    fornitori: [ { f: 'groq', stato: 'verificato' }, { f: 'cloudflare', stato: 'verificato' }, { f: 'ovh', stato: 'verificato' } ] },
+  { id: 'qwen/qwen3.8-27b', nome: 'Qwen3.8 27B', produttore: 'Alibaba', paese: 'Cina', famiglia: 'qwen', priorita: 'P1', gruppi: ['A', 'C'], uso: 'in uso (foto e cartelle)',
+    fornitori: [ { f: 'groq', stato: 'verificato' }, { f: 'ovh', stato: 'verificato', nota: 'Francia' }, { f: 'cloudflare', stato: 'verificato' }, { f: 'scaleway', stato: 'a-pagamento', nota: '0,60 / 3,30 €' }, { f: 'cerebras', stato: 'solo-prova' } ] },
+  { id: 'gemini-3.8-flash', nome: 'Gemini 3.8 Flash', produttore: 'Google', paese: 'USA', famiglia: 'gemini', priorita: 'P1', gruppi: ['A', 'E'], uso: 'in uso (riserva)',
+    fornitori: [ { f: 'gemini', stato: 'verificato', nota: 'piano gratuito: i contenuti possono servire a migliorare i prodotti Google' } ] },
+  { id: 'glm-4.7-flash', nome: 'GLM-4.7 Flash', produttore: 'Z.ai (Zhipu)', paese: 'Cina', famiglia: 'glm', priorita: 'P1', gruppi: ['C', 'D', 'E'], uso: 'candidato',
+    fornitori: [ { f: 'cloudflare', stato: 'verificato', nota: 'circa 160 messaggi al giorno con la quota gratuita (stima)' }, { f: 'zai', stato: 'verificato', nota: 'gratuito, limiti non pubblicati' } ] },
+  { id: 'gemma-4-26b-a4b-it', nome: 'Gemma 4 26B-A4B', produttore: 'Google', paese: 'USA', famiglia: 'gemma', priorita: 'P1', gruppi: ['A', 'E'], uso: 'candidato',
+    fornitori: [ { f: 'cloudflare', stato: 'verificato', nota: 'circa 130 messaggi al giorno con la quota gratuita (stima)' }, { f: 'scaleway', stato: 'a-pagamento', nota: '0,25 / 0,50 €' }, { f: 'openrouter', stato: 'verificato', nota: 'nelle prove ha risposto 429' } ] },
+  { id: 'deepseek-v4.1-flash-1017', nome: 'DeepSeek V4.1 Flash', produttore: 'DeepSeek', paese: 'Cina', famiglia: 'deepseek', priorita: 'P1', gruppi: ['B', 'C', 'E'], uso: 'in uso (OVH)',
+    fornitori: [ { f: 'ovh', stato: 'verificato', nota: 'Francia' }, { f: 'openrouter', stato: 'verificato', nota: 'esiste la variante :free (contesto 1M)' }, { f: 'scaleway', stato: 'verificato' } ],
+    nota: 'Sostituisce DeepSeek R1 della lista Copilot: R1 è del 2025 e oggi esiste la serie V4.1.' },
+  { id: 'qwen3-coder', nome: 'Qwen3-Coder', produttore: 'Alibaba', paese: 'Cina', famiglia: 'qwen', priorita: 'P1', gruppi: ['C'], uso: 'da valutare',
+    fornitori: [ { f: '?', stato: 'da-verificare', nota: 'fornitore con quota gratuita non individuato' } ] },
+  { id: 'llama-4-scout', nome: 'Llama 4 Scout', produttore: 'Meta', paese: 'USA', famiglia: 'llama', priorita: 'P2', gruppi: ['A', 'E'], uso: 'da valutare',
+    fornitori: [ { f: 'cloudflare', stato: 'verificato', nota: 'nell\'elenco di Cloudflare Workers AI' } ] },
+  { id: 'llama-4-maverick', nome: 'Llama 4 Maverick', produttore: 'Meta', paese: 'USA', famiglia: 'llama', priorita: 'P2', gruppi: ['A'], uso: 'da valutare',
+    fornitori: [ { f: '?', stato: 'da-verificare' } ] },
+  { id: 'nemotron-3.5-bolt-74b-a9b', nome: 'Nemotron 3.5 Bolt 74B', produttore: 'NVIDIA', paese: 'USA', famiglia: 'nemotron', priorita: 'P2', gruppi: [], uso: 'sconsigliato',
+    fornitori: [ { f: 'nvidia', stato: 'non-usabile', nota: 'NVIDIA API Catalog: gratuito solo per sviluppo e prova (circa 40 richieste al minuto), la produzione richiede NVIDIA AI Enterprise' } ],
+    nota: 'Modello pensato per computer locali; punteggio indipendente 21,4 (indice Artificial Analysis): non adatto al router.' },
+  { id: 'kimi-k3.1-pro', nome: 'Kimi K3.1 Pro', produttore: 'Moonshot AI', paese: 'Cina', famiglia: 'kimi', priorita: 'P2', gruppi: ['B', 'A'], uso: 'solo catalogo',
+    fornitori: [ { f: 'moonshot', stato: 'a-pagamento' } ], nota: '2,8 mila miliardi di parametri, 1M di contesto, API a pagamento.' },
+  { id: 'minimax-m4', nome: 'MiniMax M4', produttore: 'MiniMax', paese: 'Cina', famiglia: 'minimax', priorita: 'P2', gruppi: ['C', 'B'], uso: 'solo catalogo',
+    fornitori: [ { f: 'minimax', stato: 'a-pagamento', nota: '0,80 / 3,10 $ per milione; nessun piano gratuito dichiarato' } ] },
+  { id: 'mistral-5-flash', nome: 'Mistral 5 Flash', produttore: 'Mistral AI', paese: 'Francia', famiglia: 'mistral', priorita: 'P2', gruppi: ['B', 'C'], uso: 'solo catalogo (Premium)',
+    fornitori: [ { f: 'mistral', stato: 'a-pagamento', nota: '0,21 / 0,60 $; anteprima dal 17 dicembre; il piano Free non dà API' } ] },
+  { id: 'mistral-5-nano', nome: 'Mistral 5 Nano', produttore: 'Mistral AI', paese: 'Francia', famiglia: 'mistral', priorita: 'P2', gruppi: ['D'], uso: 'solo catalogo (Premium)',
+    fornitori: [ { f: 'mistral', stato: 'a-pagamento', nota: '0,105 / 0,30 $' } ] },
+];

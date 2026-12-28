@@ -90,6 +90,23 @@ export const CATALOG = [
     scan: null,
   },
   {
+    id: 'nvidia', nome: 'NVIDIA API Catalog (build.nvidia.com)', stato: 'escluso', regione: 'USA', addestra: 'ignoto',
+    privacy: 'Il testo ufficiale non dice se addestra sui dati.',
+    limiti: [{ modello: 'molti', rpm: 40, nota: 'circa 40 richieste al minuto, variabile per modello e traffico; non pubblicato' }],
+    note: 'Escluso dal servizio: l\'accesso gratuito vale per sviluppo e prova, la produzione richiede NVIDIA AI Enterprise. Va bene solo per provare modelli.',
+    azzeramento: { giorno: 'ignoto', certo: false, nota: 'Limite al minuto.' }, verificato: '2026-12-28', fonti: ['https://forums.developer.nvidia.com/'], scan: null,
+  },
+  {
+    id: 'minimax', nome: 'MiniMax', stato: 'a-pagamento', regione: 'Cina', addestra: 'ignoto',
+    privacy: 'Da verificare.', limiti: [{ modello: 'MiniMax-M4', nota: '0,80 / 3,10 $ per milione di token; nessun piano gratuito dichiarato' }],
+    note: 'Solo catalogo.', azzeramento: { giorno: 'ignoto', certo: false, nota: '' }, verificato: '2026-12-28', fonti: ['https://platform.minimax.io/docs/guides/pricing-paygo'], scan: null,
+  },
+  {
+    id: 'moonshot', nome: 'Moonshot AI (Kimi)', stato: 'a-pagamento', regione: 'Cina', addestra: 'ignoto',
+    privacy: 'Da verificare.', limiti: [{ modello: 'kimi-k3.1-pro', nota: 'API a pagamento' }],
+    note: 'Solo catalogo.', azzeramento: { giorno: 'ignoto', certo: false, nota: '' }, verificato: '2026-12-28', fonti: [], scan: null,
+  },
+  {
     id: 'sambanova', nome: 'SambaNova', stato: 'disattivato', regione: 'USA', addestra: 'ignoto',
     privacy: '', limiti: [], note: 'Disattivato dal 3 dicembre: risponde 402 (serve un metodo di pagamento).',
     azzeramento: { giorno: 'ignoto', certo: false, nota: '' }, verificato: '2026-12-03', fonti: [], scan: null,
