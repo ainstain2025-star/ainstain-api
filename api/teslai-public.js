@@ -5,7 +5,7 @@
 export const config = { runtime: 'edge' };
 
 import { redisPipeline } from './lib/reqlog.js';
-import { CATALOG } from '../teslai/catalog.js';
+import { CATALOG, TESTI_PUBBLICI } from '../teslai/catalog.js';
 import { MODELLI } from '../teslai/modelli.js';
 import { CATEGORIE, GRUPPI, POSTI } from '../teslai/categorie.js';
 import { prossimoAzzeramento, testoRipristino } from '../teslai/reset.js';
@@ -26,8 +26,8 @@ export default async function handler() {
     const g = c.azzeramento && c.azzeramento.giorno;
     const p = g && g !== 'ignoto' && g !== 'una-tantum' ? prossimoAzzeramento(g, ora, { certo: c.azzeramento.certo }) : null;
     return {
-      id: c.id, nome: c.nome, stato: c.stato, regione: c.regione, addestra: c.addestra, privacy: c.privacy,
-      limiti: c.limiti, note: c.note, verificato: c.verificato,
+      id: c.id, nome: c.nome, stato: c.stato, regione: c.regione, addestra: c.addestra, privacy: (TESTI_PUBBLICI[c.id] || {}).privacy || '',
+      limiti: c.limiti, note: (TESTI_PUBBLICI[c.id] || {}).nota || '', verificato: c.verificato,
       azzeramento: p && p.at ? testoRipristino(p.at, p.certo, ora) : (g === 'una-tantum' ? 'non si azzera (credito che finisce)' : 'non ancora verificato'),
       azzeramentoCerto: !!(c.azzeramento && c.azzeramento.certo),
     };

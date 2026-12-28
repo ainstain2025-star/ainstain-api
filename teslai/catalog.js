@@ -136,3 +136,21 @@ export const PAGINE_DA_OSSERVARE = [
   { id: 'ovh-gratis',    url: 'https://www.ovhcloud.com/en/public-cloud/ai-endpoints/' },
   { id: 'scw-prezzi',    url: 'https://www.scaleway.com/en/pricing/model-as-a-service/' },
 ];
+
+// Testi per la pagina PUBBLICA (ainstain.site/teslai.html): niente nomi di variabili, chiavi o dettagli interni del nostro server.
+// Se un motore non compare qui, la pagina pubblica non mostra né nota né privacy per lui.
+export const TESTI_PUBBLICI = {
+  groq:       { nota: 'I limiti valgono per organizzazione e per singolo modello: ogni modello ha il suo contenitore.', privacy: 'Dichiara di non addestrare sui dati dell\'API.' },
+  cloudflare: { nota: 'Quota giornaliera unica in neuron, condivisa da tutti gli usi. Oltre il tetto la richiesta fallisce, non si paga.', privacy: 'Dichiara di non usare i contenuti per addestrare e di non conservarli.' },
+  ovh:        { nota: 'Senza chiave: 2 richieste al minuto per indirizzo e per modello. Con chiave: 400 al minuto per progetto e modello.', privacy: 'Dichiara che i dati non sono mai usati per addestrare.' },
+  openrouter: { nota: 'Con il router gratuito il modello è scelto da OpenRouter: la qualità non è prevedibile.', privacy: 'Dipende dal modello e dall\'impostazione dell\'account: molti modelli gratuiti possono addestrare sui dati.' },
+  gemini:     { nota: 'I limiti sono per progetto.', privacy: 'Nel piano gratuito i contenuti possono servire a migliorare i prodotti Google.' },
+  scaleway:   { nota: 'Il credito gratuito (1 milione di token, una tantum) è una prova, non una quota.', privacy: 'Fornitore europeo.' },
+  cerebras:   { nota: 'Prova a scadenza (5 dollari per 30 giorni, richiede carta), non una quota ricorrente.', privacy: 'Dichiara di non addestrare.' },
+  zai:        { nota: 'Gratuito, ma i limiti non sono pubblicati. Candidato come riserva.', privacy: 'Società cinese: i dati verrebbero elaborati fuori dall\'UE.' },
+  nvidia:     { nota: 'Gratuito solo per sviluppo e prova: per un servizio pubblico richiede NVIDIA AI Enterprise. Escluso.', privacy: '' },
+  minimax:    { nota: 'Solo catalogo: nessun piano gratuito dichiarato.', privacy: '' },
+  moonshot:   { nota: 'Solo catalogo: API a pagamento.', privacy: '' },
+  sambanova:  { nota: 'Disattivato dal 3 dicembre: ora richiede un metodo di pagamento.', privacy: '' },
+  mistral:    { nota: 'Il piano gratuito non include l\'API e dal 1 gennaio è a pagamento. Non è più nella catena; resta in catalogo per il piano Premium.', privacy: '' },
+};
