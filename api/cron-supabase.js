@@ -5,9 +5,13 @@
 // SUPABASE_ANON_KEY (la chiave "anon" pubblica, quella già usata da brain.html).
 export const config = { runtime: 'edge', maxDuration: 30 };
 
+// 28 dic 2026: il piano Vercel gratuito ammette solo 2 cron; la scansione notturna di TeslAI (api/teslai-scan.js) viene quindi
+// lanciata da questo cron (06:15 UTC, dopo l'azzeramento di mezzanotte UTC). Se la scansione fallisce, il lavoro per Supabase non cambia.
+import teslaiScan from './teslai-scan.js';
+
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 
-export default async function handler(req) {
+async function supabaseJob(req) {
   const env = process.env;
   const auth = req.headers.get('authorization') || '';
   if (env.CRON_SECRET && auth !== 'Bearer ' + env.CRON_SECRET) return json({ error: 'Non autorizzato' }, 401);
@@ -18,4 +22,12 @@ export default async function handler(req) {
     const r = await fetch(base + '/rest/v1/', { headers: { apikey: key, Authorization: 'Bearer ' + key } });
     return json({ ok: r.ok, status: r.status, at: new Date().toISOString() }, r.ok ? 200 : 502);
   } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 120) }, 502); }
+}
+
+export default async function handler(req) {
+  const resp = await supabaseJob(req);
+  let tesl = 'non eseguita';
+  try { const r = await teslaiScan(req); tesl = String(r.status); } catch (e) { tesl = 'errore: ' + String(e && e.message || e).slice(0, 80); }
+  const h = new Headers(resp.headers); h.set('x-teslai-scan', tesl);
+  return new Response(resp.body, { status: resp.status, headers: h });
 }

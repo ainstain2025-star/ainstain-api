@@ -8,10 +8,6 @@
     {
       "path": "/api/cron-supabase",
       "schedule": "15 6 * * *"
-    },
-    {
-      "path": "/api/teslai-scan",
-      "schedule": "30 3 * * *"
     }
   ]
 }
