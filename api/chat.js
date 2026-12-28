@@ -1668,12 +1668,12 @@ function isBlockedAccountError(status, message) {
   return false;
 }
 function markBlocked(name, message) {
-  if (name === 'GroqUtente') return; // BYOK: un problema della chiave di un utente non deve mai bloccare il motore per gli altri
+  if (String(name).startsWith('GroqUtente')) return; // BYOK: un problema della chiave di un utente non deve mai bloccare il motore per gli altri
   blockedUntil.set(name, Date.now() + 10 * 60 * 1000);
   console.log('[AI] ⛔ ACCOUNT BLOCCATO su ' + name + ' (limite di spesa o fatturazione): ' + String(message || '').slice(0, 160) + ' — provider saltato per 10 minuti. CONTROLLA la console del provider.');
 }
 function isSkippedBlocked(name) {
-  if (name === 'GroqUtente') return false;
+  if (String(name).startsWith('GroqUtente')) return false;
   const t = blockedUntil.get(name);
   if (!t) return false;
   if (Date.now() > t) { blockedUntil.delete(name); return false; }
@@ -3154,6 +3154,13 @@ async function handlerCore(req) {
   // la cache (chiave = primi 200 caratteri) avrebbe restituito la risposta della prima domanda a tutte le successive.
   const cacheable  = !noWeb && !/^\s*\[(?:DOCUMENTO|MODALIT)/.test(String(userText));
   const smartModel = selectBestModel(userText, model);
+  // 2026-12-28 BYOK rotazione: i limiti gratuiti di Groq valgono PER MODELLO (10 richieste/min e 100/giorno ciascuno). Se il primo modello
+  // risponde 429, la catena prova gli altri due con la STESSA chiave dell'utente (mai la nostra). Con una foto niente alternative: solo Qwen la legge.
+  // Interruttore: BYOK_ROTATE=0 su Vercel la spegne (default acceso, ma conta solo con BYOK attivo).
+  if (_byok && process.env.BYOK_ROTATE !== '0' && !messagesHaveImage(messages)) {
+    const _rot = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'].filter(m => m !== smartModel);
+    providers = [...providers, ..._rot.map(m => ({ ...PROVIDER_CHAIN[0], name: 'GroqUtente ' + m.split('/')[1], model: m, apiKey: _byok, byok: true }))];
+  }
   const sseH       = { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' };
 
   // 2026-11-16: "che ore sono / che giorno è oggi": risposta immediata dall'orologio del server (ora di Roma), senza ricerca web né modelli.
