@@ -6,8 +6,8 @@
 export const config = { runtime: 'edge' };
 
 import { redisPipeline, LOG_KEY } from './lib/reqlog.js';
-import { CATALOG } from './lib/teslai/catalog.js';
-import { prossimoAzzeramento, testoRipristino } from './lib/teslai/reset.js';
+import { CATALOG } from '../teslai/catalog.js';
+import { prossimoAzzeramento, testoRipristino } from '../teslai/reset.js';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const n0 = v => Number(v || 0).toLocaleString('it-IT');

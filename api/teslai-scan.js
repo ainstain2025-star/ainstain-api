@@ -6,7 +6,7 @@
 export const config = { runtime: 'edge', maxDuration: 60 };
 
 import { redisPipeline } from './lib/reqlog.js';
-import { scansiona } from './lib/teslai/scanner.js';
+import { scansiona } from '../teslai/scanner.js';
 
 const json = (o, status = 200) => new Response(JSON.stringify(o, null, 1), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 const K = (s) => 'teslai:snap:' + s;
