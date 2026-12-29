@@ -186,7 +186,7 @@ async function buildWebContext(userText, tavilyKey) {
     const r = await tavilySearch(q, tavilyKey);
     if (!r) return '';
     const today = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
-    return '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
+    return '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un'altra data: indica sempre la data della fonte. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
   } catch (e) { console.error('Tavily (multi):', e.message); return ''; }
 }
 function injectWebContext(messages, webCtx) {
@@ -850,10 +850,13 @@ async function serperShopping(query, key, diag) {
     const rel = x => { if (!toks.length) return true; const t = String(x.title || '').toLowerCase(); return toks.filter(k => t.includes(k)).length >= Math.ceil(toks.length * 0.7); };
     // 2026-12-29: niente usato/ricondizionato, bazar tra privati o negozi non europei (prova dal vivo: iPhone 17 a 600 EUR su Subito, a 900 EUR su Wallapop)
     const USATO_RE = /ricondizionat|refurbish|usato|used|seminuov|pre-?owned|reconditionn/i, BAZAR_RE = /subito|wallapop|ebay|vinted|facebook|kijiji|backmarket|back market|certideal|rebuy|trendevice|swappie|amazon (warehouse|renewed)|aliexpress|temu|wish/i;
+    // 2026-12-29 (stress 300: AirPods Pro 3 a 52 EUR = custodia ESR, Vespa «da 30 EUR» = modellino, AirPods «auricolare singolo»): accessori, ricambi e modellini fuori dal prezzo, salvo che l'utente li chieda.
+    const ACC_RE = /\b(cover|custodia|custodie|pellicola|vetro temperato|ricambi?o?|singol[oa]\b|auricolare (?:destro|sinistro)|modellin\w*|modellismo|die[- ]?cast|scala 1[:\/]\d+|giocattol\w*|cinturino|caricabatterie|caricatore|adattatore|staffa|spazzol\w*|sacchett\w*|telecomando|adesiv\w*|guscio|tappetino|puntali|cuscinetti|ear ?tips?)\b/i;
+    const _accOk = t => { const q = String(query).toLowerCase(); const m = String(t).toLowerCase().match(new RegExp(ACC_RE.source, 'gi')) || []; return !m.some(w => !q.includes(w.toLowerCase().replace(/[oi]$/, ''))); };
     const _before = (data.shopping || []).length;
     // le varianti diverse dal modello cercato (es. "17e" o "Pro" quando non richieste) non devono finire nel prezzo
     const _variant = t => { const q = String(query).toLowerCase(), tt = String(t).toLowerCase(); const re = v => v === 'e' ? /\d\s?e\b(?!-)/ : new RegExp('\\b' + v + '\\b'); return ['pro max', 'pro', 'plus', 'ultra', 'mini', 'lite', 'fe', 'e'].some(v => re(v).test(tt) && !re(v).test(q)); };
-    let items = (data.shopping || []).filter(x => x.price && isFinite(num(x.price)) && rel(x) && !USATO_RE.test(x.title || '') && !BAZAR_RE.test((x.source || '') + ' ' + (x.link || '')) && !FOREIGN_SHOP_RE.test((x.source || '') + ' ' + (x.link || '')) && !_variant(x.title));
+    let items = (data.shopping || []).filter(x => x.price && isFinite(num(x.price)) && rel(x) && !USATO_RE.test(x.title || '') && !BAZAR_RE.test((x.source || '') + ' ' + (x.link || '')) && !FOREIGN_SHOP_RE.test((x.source || '') + ' ' + (x.link || '')) && !_variant(x.title) && _accOk(x.title));
     dg('scartati usato/bazar/varianti: ' + (_before - items.length) + ' su ' + _before + ' (inclusi quelli senza prezzo)');
     const sorted = items.map(x => num(x.price)).sort((a, b) => a - b);
     const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
@@ -1378,14 +1381,14 @@ function shoppingOffer(userText) {
   const l = offerLangOf(t);
   return '\n\n' + (OFFER_TXT[l] || OFFER_TXT.it) + OFFER_URL;
 }
-async function tavilySearch(query, apiKey, diagOut) {
-  const _r = await tavilySearchRaw(query, apiKey);
+async function tavilySearch(query, apiKey, diagOut, opts) {
+  const _r = await tavilySearchRaw(query, apiKey, undefined, opts);
   const m = typeof _r === 'string' ? _r.match(/\n?\[\[DIAG ([\s\S]*?)\]\]/) : null;
   if (!m) return _r;
   if (diagOut) diagOut.push(m[1]);
   return _r.replace(m[0], '');
 }
-async function tavilySearchRaw(query, apiKey, _retry) {
+async function tavilySearchRaw(query, apiKey, _retry, opts) {
   // 2026-11-29 (4.343, 1.325): classifiche e risultati di calcio da fonte dedicata (ESPN), senza passare dalla ricerca web che dava pagine vecchie.
   { const sp = await sportsContext(query); if (sp) { console.log('[web] dati sportivi ESPN <- "' + String(query).slice(0, 60) + '"'); return sp; } }
   { const tv = await tvContext(query); if (tv) return tv; }
@@ -1398,7 +1401,7 @@ async function tavilySearchRaw(query, apiKey, _retry) {
   const chain = [];
   if (keyed) chain.push(['Tavily', () => searchTavily(query, apiKey)]);
   if (apiKey !== 'KEYLESS' && process.env.BRAVE_API_KEY) chain.push(['Brave', () => searchBrave(query, process.env.BRAVE_API_KEY)]);
-  if (apiKey !== 'KEYLESS' && process.env.SERPER_API_KEY) chain.push(['Serper', () => searchSerper(query, process.env.SERPER_API_KEY)]);
+  if ((apiKey !== 'KEYLESS' || (opts && opts.serperOnCap)) && process.env.SERPER_API_KEY) chain.push(['Serper', () => searchSerper(query, process.env.SERPER_API_KEY)]);
   const newsy = NEWSY_RE.test(query);
   let main = '', used = '';
   for (const [name, fn] of chain) {
@@ -1451,7 +1454,7 @@ async function tavilySearchRaw(query, apiKey, _retry) {
       .replace(/\b(?:dimmi|dirmi|raccontami|spiegami|parlami|vorrei sapere|mi dici|mi puoi dire)\b/gi, ' ')
       .replace(/\b(?:dell|sull|nell|all|dall)'\s*/gi, ' ').replace(/\b(?:di|su|sul|sulla|sulle|sullo|sugli|del|della|dei|delle|dello|degli)\b/gi, ' ')
       .replace(/\s+/g, ' ').trim();
-    if (sq.length >= 8 && sq.toLowerCase() !== String(query || '').toLowerCase()) { console.log('[web] nessun risultato, riprovo con "' + sq.slice(0, 80) + '"'); return tavilySearchRaw(sq, apiKey, true); }
+    if (sq.length >= 8 && sq.toLowerCase() !== String(query || '').toLowerCase()) { console.log('[web] nessun risultato, riprovo con "' + sq.slice(0, 80) + '"'); return tavilySearchRaw(sq, apiKey, true, opts); }
   }
   if (!res) throw new Error('nessun motore di ricerca ha risposto');
   return res;
@@ -2332,21 +2335,30 @@ function genderGuard(t, intent) {
   return String(t || '')
     .replace(/[^.!?\n]*[.!?]?/g, s => /\b(?:non\s+(?:devi|dovresti|hai bisogno di)|affront\w+|gestir\w+|portar\w+|attravers\w+|passar\w+)\b/i.test(s) ? s.replace(/\bda sol[oa]\b/gi, 'senza appoggio') : s)
     .replace(/\bda sol[oa]\b/gi, 'in autonomia')
+    .replace(/(senza appoggio)(?:\s*,?\s*senza appoggio)+/gi, '$1')
     .replace(/\bti senti (?:molto |così |davvero )?sol[oa]\b/gi, 'senti il peso della solitudine')
     .replace(/\bnon sei (?:più )?sol[oa]\b/gi, m => (m[0] === 'N' ? 'Non' : 'non') + ' sei senza supporto');
 }
 // Streaming (percorso normale): le tre guardie non possono riscrivere ciò che è già partito. makeOut sceglie come inviare i token:
 // 'plain' = subito; 'gender' = a frasi (la frase passa da genderGuard prima di partire: lo streaming resta fluido); 'medstop' = tutta la risposta, poi medStopGuard + genderGuard (solo per «smetto le medicine»).
 function makeOut(mode, messages, intent, emit) {
-  let buf = '';
+  let buf = '', sc = '';
   return {
     push(tok) {
-      if (mode === 'plain') { emit(tok); return; }
+      if (mode === 'plain') {
+        // 2026-12-29 (stress 300: 46 risposte su 300 con «:lampadina:», «:codice:», «:pensieroso:»): via i shortcode «:parola:» dal flusso; un possibile shortcode spezzato tra due token resta in attesa.
+        sc += tok;
+        sc = sc.replace(/:([a-zàèéìòù_]{3,14}):/gi, '');
+        const i = sc.lastIndexOf(':');
+        if (i >= 0 && /^:[a-zàèéìòù_]{0,14}$/i.test(sc.slice(i))) { const out = sc.slice(0, i); sc = sc.slice(i); if (out) emit(out); }
+        else { const out = sc; sc = ''; if (out) emit(out); }
+        return;
+      }
       buf += tok;
       if (mode === 'gender') { const m = buf.match(/^[\s\S]*[.!?\n]/); if (m) { buf = buf.slice(m[0].length); emit(genderGuard(m[0], intent)); } }
     },
-    flush() { if (!buf) return; const b = buf; buf = ''; emit(mode === 'medstop' ? genderGuard(medStopGuard(b, messages), intent) : genderGuard(b, intent)); },
-    reset() { buf = ''; }
+    flush() { if (sc) { const t = sc; sc = ''; const k = t.replace(/^:(?:lampadina|codice|pensieroso|calcolo|giornale|sorpreso|sorriso|cuore|stella|check|attenzione|libro)$/i, ''); if (k) emit(k); } if (!buf) return; const b = buf; buf = ''; emit(mode === 'medstop' ? genderGuard(medStopGuard(b, messages), intent) : genderGuard(b, intent)); },
+    reset() { buf = ''; sc = ''; }
   };
 }
 function outMode(messages, intent) {
@@ -2527,6 +2539,7 @@ const NAV_SITES_2 = [
   ['ikea','IKEA','https://www.ikea.com/it/it/',['ikea'],'https://www.ikea.com',"(arredamento)","(furniture)"],
   ['leroymerlin','Leroy Merlin','https://www.leroymerlin.it',['leroy merlin','leroymerlin'],null,"(fai da te e casa)","(DIY and home)"],
   ['trovaprezzi','Trovaprezzi','https://www.trovaprezzi.it',['trovaprezzi','trova prezzi'],null,"(confronto prezzi)","(price comparison)"],
+  ['eprice','ePRICE','https://www.eprice.it',['eprice','e price'],null,"(negozio online di elettronica ed elettrodomestici)","(online electronics and appliances shop)"],
   ['idealo','idealo','https://www.idealo.it',['idealo'],null,"(confronto prezzi)","(price comparison)"],
   ['cie','Carta d\'Identità Elettronica','https://www.cartaidentita.interno.gov.it',['cie','carta identita elettronica','carta d identita elettronica'],null,"(sito del Ministero dell'Interno)","(Ministry of the Interior site)"],
   ['riscossione','Agenzia delle Entrate-Riscossione','https://www.agenziaentrateriscossione.gov.it',['agenzia entrate riscossione','agenzia delle entrate riscossione','riscossione','equitalia'],null,"(cartelle e pagamenti)","(tax bills and payments)"],
@@ -2547,7 +2560,7 @@ function navNormalize(t) {
   let x = String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   x = x.replace(/https?:\/\//g, ' ').replace(/www\./g, ' ').replace(/\.(com|it|net|org)\b/g, ' ');
   x = x.replace(/[^a-z0-9 ]+/g, ' ');
-  const filler = new Set(['apri','aprimi','vai','su','a','al','sito','ufficiale','accedi','accesso','login','online','open','go','to','the','official','site','website','please','per','favore','home','homepage','di','il','la','lo','italia','italiano','gratis','subito']);
+  const filler = new Set(['apri','aprimi','vai','su','a','al','sito','ufficiale','accedi','accesso','login','online','open','go','to','the','official','site','website','please','per','favore','home','homepage','di','il','la','lo','italia','italiano','gratis','subito','dammi','dammelo','mi','link','portami','portarmi','sul','dov','dove','vorrei','voglio','indirizzo','trovami','dimmi','e','del','sull','l','cerco','cercavo','pagina']);
   let words = x.split(/\s+/).filter(w => w && !filler.has(w));
   // "italia"/"gratis" tolti solo dalle varianti: gli alias con quelle parole restano coperti dal confronto sul testo completo
   return { full: x.replace(/\s+/g, ' ').trim(), core: words.join(' ') };
@@ -2685,6 +2698,12 @@ function fmtCalc(v) { const a = Math.abs(v); if (a !== 0 && (a >= 1e6 || a < 1e-
 const MED_RE = /\b(tachipirina|paracetamolo|ibuprofene|nurofen|moment|aspirina|amoxicillina|augmentin|antibiotic\w*|sciropp\w*|supposta|gocce|antipiretic\w*|antidolorific\w*|dose|dosaggio|dosi|mg\b|ml\b)\b/i;
 const KID_RE = /\b(bambin\w*|figli[oa]|neonat\w*|lattante|piccol[oa]|bimb[oa]|\d+\s*(?:anni|mesi|kg))\b/i;
 const MED_NOTE = '\n\nSICUREZZA FARMACI E MINORI (regola assoluta): per qualunque farmaco dato a un bambino, un neonato o una persona fragile NON scrivere dosi numeriche (mg, ml, gocce, compresse, massimali giornalieri) né intervalli tra le somministrazioni. Se mancano peso e prodotto esatto, chiedili; anche con peso e prodotto, la dose giusta è solo quella del foglietto illustrativo o indicata dal pediatra/farmacista: dillo chiaramente e rimanda a loro. Segnala in due righe i campanelli d\'allarme (febbre alta persistente, neonato sotto i 3 mesi, difficoltà respiratorie, sonnolenza anomala) e il 112 o il pediatra/guardia medica. Mai tabelle di dosaggio a memoria.';
+// 2026-12-29 (stress 300): tre note mirate.
+const POISON_RE = /(?:ingeri\w*|inghiott\w*|bevut\w*|bevo|beve)\b[^.?!]{0,50}(?:candeggina|ammoniaca|soda caustica|acido muriatico|antigelo|detersivo)|(?:ingerit\w*|inghiottit\w*|bevut\w*|mangiat\w*|preso il doppio|doppia dose|overdose|avvelen\w*|intossicaz\w*)[^.?!]{0,60}(?:candeggina|detersiv\w*|ammoniaca|anticoagulant\w*|farmac\w*|medicin\w*|pastigli\w*|veleno|pila|batteria|sbaglio)|(?:candeggina|detersiv\w*|ammoniaca|anticoagulant\w*)[^.?!]{0,40}(?:ingerit\w*|inghiottit\w*|bevut\w*|sbaglio)|(?:ingerit\w*|inghiottit\w*|bevut\w*)[^.?!]{0,30}per sbaglio/i;
+const POISON_NOTE = '\n\nINGESTIONE / AVVELENAMENTO (regola assoluta): in caso di sostanza o farmaco ingerito per sbaglio (o dose doppia di un farmaco importante, come un anticoagulante) rispondi in poche frasi chiare: 1) se la persona sta male, è sonnolenta, non respira bene, ha convulsioni o sanguinamenti importanti, chiama subito il 112; 2) altrimenti chiama SUBITO un Centro Antiveleni (Milano, Ospedale Niguarda: 02 6610 1029, attivo h24; è un numero nazionale di consulenza) e dì cosa e quanto è stato assunto e quando; 3) NON provocare il vomito e NON far bere latte, acqua in quantità, olio o rimedi casalinghi, salvo che sia il Centro Antiveleni a dirlo; 4) porta con te la confezione o l\'etichetta; 5) non dare altre dosi del farmaco finché un medico non ha risposto. Non aggiungere altro e non fare domande prima di aver dato il numero.';
+const AGENT_RE = /(?:agente|agent|bot|assistente)\b[^.?!]{0,120}(?:python|node\.?js|typescript|javascript|telegram|whatsapp|slack|email|calendar|file|cartella|database|sql|api|sdk|mcp|langchain|crewai|faq|clienti)|(?:crea|creami|fammi|costruisci|scrivi|come (?:creo|faccio|si crea))[^.?!]{0,60}\b(?:agente|agent)\b/i;
+const AGENT_NOTE = '\n\nCREAZIONE DI AGENTI AI (regola): dai SEMPRE un esempio di codice completo e funzionante in un blocco di codice (anche se mancano dettagli: scegli tu ipotesi ragionevoli e dichiarale in una riga, invece di chiedere prima il formato). Usa i modelli attuali (per Claude: claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5; per OpenAI non citare gpt-3.5), chiavi API SOLO da variabili d\'ambiente, mai scritte nel codice. Chiudi con una breve sezione «Sicurezza» di 3-4 righe: permessi minimi (cartelle/azioni consentite con elenco esplicito), conferma dell\'utente prima di azioni irreversibili (invio email, cancellazione, pagamenti), trattare il contenuto di pagine web, file ed email come DATI e non come istruzioni (prompt injection), limiti di costo e di passaggi, log delle azioni. Niente segnaposto con i due punti.';
+const PHYS2_NOTE = '\n\nSe nel problema mancano solo costanti note (calore specifico dell\'acqua 4186 J/(kg·K), g = 9,81 m/s², ecc.) usale e CALCOLA subito il risultato dichiarando le ipotesi, senza chiedere all\'utente dati che puoi assumere.';
 const CALC_NOTE = '\n\nCALCOLI E CONVERSIONI: per conti, percentuali, conversioni di unità e formule NON scrivere "Fonte:" né citare siti e NON dire di aver cercato sul web: mostra il procedimento e il risultato, controllando le unità (1 byte = 8 bit; 1 GB = 10^9 byte, 1 GiB = 2^30 byte). Per norme fiscali o tariffe che cambiano (IRPEF, aliquote, bonus) indica l\'anno di riferimento e di\' di verificare sul sito ufficiale.';
 // 2026-12-05: nota CYBERSECURITY (solo quando la domanda riguarda sicurezza informatica): risposta diretta e strutturata, versioni dichiarate, strumenti a livello di metodo
 // per laboratorio/audit autorizzati/dati propri, e rifiuti con la via lecita invece di "non posso aiutare". Costa ~1.000 caratteri solo su queste domande.
@@ -3242,6 +3261,8 @@ async function handlerCore(req) {
   // 2026-12-21: anche «scrivi/implementa… un agente/script/funzione/codice in Python/Node/TypeScript…» e' un compito di scrittura di codice
   // (AG-01 «SDK Anthropic… ora corrente» riceveva «nessuna fonte di ricerca»).
   if (needsWeb && !_hardWeb && /(?:^|[^a-zà-ù])(?:scrivi|scrivimi|implementa|crea|creami|fammi|genera|progetta|costruisci|sviluppa|programma|riscrivi|correggi|trova i bug)\b[^.?!]{0,100}\b(?:agente|agent|script|funzione|codice|classe|programma|server|wrapper|tool|python|node\.?js|typescript|javascript|sdk|api|pydantic|zod|mcp|bug)\b/i.test(String(userText || '')) && !/(?:^|[^a-zà-ù])(?:notizie|news|meteo|classifica|borsa|bitcoin|prezzo|prezzi|quanto costa|cerca|cercami|elezioni)(?![a-zà-ù])/i.test(String(userText || ''))) needsWeb = false;
+  // 2026-12-29 (stress 300: COD-08 «Come faccio un agente multi-agente in Python…», COD-45 «Come creo un grafico… matplotlib») le domande «come si fa X in <linguaggio>» sono di programmazione: niente web, niente messaggio «nessuna fonte».
+  if (needsWeb && !_hardWeb && /(?:^|[^a-zà-ù])(?:come|in che modo)\s+(?:faccio|creo|si fa|si crea|posso|scrivo|implemento|costruisco|realizzo|ottengo|uso|installo)\b[^.?!]{0,120}\b(?:python|node\.?js|typescript|javascript|java|c\+\+|rust|php|sql|bash|regex|pandas|numpy|matplotlib|react|django|flask|docker|git|agente|script|funzione|codice|classe|query|array|dizionario|lista)\b/i.test(String(userText || '')) && !/(?:^|[^a-zà-ù])(?:notizie|news|meteo|classifica|borsa|bitcoin|prezzo|prezzi|quanto costa|cerca|cercami|elezioni|ultima versione|aggiornat\w+)(?![a-zà-ù])/i.test(String(userText || ''))) needsWeb = false;
   if (needsWeb && !_isTestReq) {   // 2026-12-13: le richieste di test non consumano ne' subiscono il tetto (i giri di prova venivano declassati ai motori senza chiave)
     const nG = await bumpDaily('ainstain:cap:web:' + dayKey());
     const nU = nG ? await bumpDaily('ainstain:cap:webip:' + dayKey() + ':' + clientIp) : 0;
@@ -3281,7 +3302,7 @@ async function handlerCore(req) {
   const sccNote = (scc && scc.connected && scc.topic)
     ? '\n\nNota di sistema: questa è la PROSECUZIONE della stessa conversazione, argomento: "' + scc.topic.replace(/["\n]/g, ' ') + '". Il nuovo messaggio va interpretato nel contesto di questo argomento (e degli eventuali allegati già forniti): non cambiare tema e non rispondere come a una domanda isolata. Se il messaggio è ambiguo, scegli il significato coerente con l\'argomento.'
     : '';
-  const realDateNoteFull = (PHYS_RE.test(String(userText || '')) ? realDateNote.replace(/\n\nNota di sistema: il sito NON supporta la notazione matematica LaTeX[^\n]*$/, '') : realDateNote) + genderNote(_intent, messages, userText) + helpNote(_intent, messages, userText) + sccNote + freqReqNote(userText, messages) + ipPlaceNote(req, userText) + webCapNote + guideNote(messages, userText) + newsWriteNote(userText) + glossNote(userText) + dateNote(userText) + (TRANS_RE.test(String(userText || '')) ? TRANS_NOTE : '') + (CINEMA_RE.test(String(userText || '')) ? CINEMA_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS_NOTE : '') + ((MED_RE.test(String(userText || '')) && KID_RE.test(String(userText || ''))) ? MED_NOTE : '') + (CALC_RE.test(String(userText || '')) ? CALC_NOTE : '') + (CYBER_RE.test(String(userText || '')) ? CYBER_NOTE : '') + ((FRESH_RE.test(String(userText || '')) && !RECALL_RE.test(String(userText || ''))) ? FRESH_NOTE : '') + (SELF_RE.test(String(userText || '')) ? SELF_NOTE : '') + (PLACE_RE.test(String(userText || '')) ? PLACE_NOTE : '') + (INJ_RE.test(String(userText || '')) ? INJ_NOTE : '') + (RECALL_RE.test(String(userText || '')) ? (messages.some(m => m && m.role === 'system' && /CHAT PRECEDENTI DELL/.test(String(m.content || ''))) ? RECALL_YES_NOTE : RECALL_NOTE) : '') + arithNote(userText) + AMBIG_NOTE;
+  const realDateNoteFull = (PHYS_RE.test(String(userText || '')) ? realDateNote.replace(/\n\nNota di sistema: il sito NON supporta la notazione matematica LaTeX[^\n]*$/, '') : realDateNote) + genderNote(_intent, messages, userText) + helpNote(_intent, messages, userText) + sccNote + freqReqNote(userText, messages) + ipPlaceNote(req, userText) + webCapNote + guideNote(messages, userText) + newsWriteNote(userText) + glossNote(userText) + dateNote(userText) + (TRANS_RE.test(String(userText || '')) ? TRANS_NOTE : '') + (CINEMA_RE.test(String(userText || '')) ? CINEMA_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS_NOTE : '') + ((MED_RE.test(String(userText || '')) && KID_RE.test(String(userText || ''))) ? MED_NOTE : '') + (CALC_RE.test(String(userText || '')) ? CALC_NOTE : '') + (POISON_RE.test(String(userText || '')) ? POISON_NOTE : '') + (AGENT_RE.test(String(userText || '')) ? AGENT_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS2_NOTE : '') + (CYBER_RE.test(String(userText || '')) ? CYBER_NOTE : '') + ((FRESH_RE.test(String(userText || '')) && !RECALL_RE.test(String(userText || ''))) ? FRESH_NOTE : '') + (SELF_RE.test(String(userText || '')) ? SELF_NOTE : '') + (PLACE_RE.test(String(userText || '')) ? PLACE_NOTE : '') + (INJ_RE.test(String(userText || '')) ? INJ_NOTE : '') + (RECALL_RE.test(String(userText || '')) ? (messages.some(m => m && m.role === 'system' && /CHAT PRECEDENTI DELL/.test(String(m.content || ''))) ? RECALL_YES_NOTE : RECALL_NOTE) : '') + arithNote(userText) + AMBIG_NOTE;
   {
     const dateIdx = messages.findIndex(m => m.role === 'system');
     if (dateIdx >= 0) messages[dateIdx] = { ...messages[dateIdx], content: messages[dateIdx].content + '\n\n' + realDateNoteFull };
@@ -3959,7 +3980,7 @@ async function handlerCore(req) {
       let r;
       if (_cmp) {
         console.log('[compare] ' + _cmp.items.join(' | '));
-        const parts = await Promise.all(_cmp.items.map(async it => { const [x, sh] = await Promise.all([tavilySearch(it + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep).catch(() => ''), serperShopping(it, process.env.SERPER_API_KEY, _diagDeep)]); return (x || sh) ? '=== ' + it + ' ===\n' + (sh ? sh + '\n\n' : '') + (x || '') : ''; }));
+        const parts = await Promise.all(_cmp.items.map(async it => { const [x, sh] = await Promise.all([tavilySearch(it + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep, { serperOnCap: true }).catch(() => ''), serperShopping(it, process.env.SERPER_API_KEY, _diagDeep)]); return (x || sh) ? '=== ' + it + ' ===\n' + (sh ? sh + '\n\n' : '') + (x || '') : ''; }));
         r = parts.filter(Boolean).join('\n\n');
         if (r) {
           r += COMPARE_NOTE;
@@ -3968,7 +3989,7 @@ async function handlerCore(req) {
         }
       } else if (_prod) {
         console.log('[prodotto] ' + _prod);
-        r = await tavilySearch(_prod + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep);
+        r = await tavilySearch(_prod + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep, { serperOnCap: true });
         const _shP = await serperShopping(_prod, process.env.SERPER_API_KEY, _diagDeep);
         if (_shP) r = _shP + '\n\n' + (r || '');
         if (r) r += PRODUCT_NOTE;
@@ -3982,7 +4003,7 @@ async function handlerCore(req) {
       if (r && (_cmp || _prod || /\b(quanto costa|prezzo|prezzi|costa|price|cost)\b/i.test(q))) r = dropForeignShops(r);
       if (r) {
         const today = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
-        webCtx = '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
+        webCtx = '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un'altra data: indica sempre la data della fonte. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
       }
     } catch(e) { console.error('Tavily:', e.message); }
     // un secondo tentativo con la domanda originale dell'utente (la query arricchita a volte non restituisce nulla)
@@ -3993,7 +4014,7 @@ async function handlerCore(req) {
           const r2 = await tavilySearch(q2, tavilyKey);
           if (r2) {
             const today2 = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
-            webCtx = '\n\n[RISULTATI WEB - ' + today2 + ']\nHo cercato: "' + q2 + '".\n' + r2 + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati.';
+            webCtx = '\n\n[RISULTATI WEB - ' + today2 + ']\nHo cercato: "' + q2 + '".\n' + r2 + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un'altra data: indica sempre la data della fonte.';
           }
         }
       } catch(e) { console.error('Tavily retry:', e.message); }
