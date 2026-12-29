@@ -848,7 +848,13 @@ async function serperShopping(query, key, diag) {
     const num = v => { const m = String(v || '').replace(/\s/g, '').match(/(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d{1,2}))?/); return m ? parseFloat(m[1].replace(/\./g, '') + (m[2] ? '.' + m[2] : '')) : NaN; };
     const toks = String(query).toLowerCase().replace(/[^a-z0-9àèéìòù ]/g, ' ').split(/\s+/).filter(t => t.length > 1 || /\d/.test(t));
     const rel = x => { if (!toks.length) return true; const t = String(x.title || '').toLowerCase(); return toks.filter(k => t.includes(k)).length >= Math.ceil(toks.length * 0.7); };
-    let items = (data.shopping || []).filter(x => x.price && isFinite(num(x.price)) && rel(x));
+    // 2026-12-29: niente usato/ricondizionato, bazar tra privati o negozi non europei (prova dal vivo: iPhone 17 a 600 EUR su Subito, a 900 EUR su Wallapop)
+    const USATO_RE = /ricondizionat|refurbish|usato|used|seminuov|pre-?owned|reconditionn/i, BAZAR_RE = /subito|wallapop|ebay|vinted|facebook|kijiji|backmarket|back market|certideal|rebuy|trendevice|swappie|amazon (warehouse|renewed)|aliexpress|temu|wish/i;
+    const _before = (data.shopping || []).length;
+    // le varianti diverse dal modello cercato (es. "17e" o "Pro" quando non richieste) non devono finire nel prezzo
+    const _variant = t => { const q = String(query).toLowerCase(), tt = String(t).toLowerCase(); const re = v => v === 'e' ? /\d\s?e\b(?!-)/ : new RegExp('\\b' + v + '\\b'); return ['pro max', 'pro', 'plus', 'ultra', 'mini', 'lite', 'fe', 'e'].some(v => re(v).test(tt) && !re(v).test(q)); };
+    let items = (data.shopping || []).filter(x => x.price && isFinite(num(x.price)) && rel(x) && !USATO_RE.test(x.title || '') && !BAZAR_RE.test((x.source || '') + ' ' + (x.link || '')) && !FOREIGN_SHOP_RE.test((x.source || '') + ' ' + (x.link || '')) && !_variant(x.title));
+    dg('scartati usato/bazar/varianti: ' + (_before - items.length) + ' su ' + _before + ' (inclusi quelli senza prezzo)');
     const sorted = items.map(x => num(x.price)).sort((a, b) => a - b);
     const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
     if (med) items = items.filter(x => num(x.price) >= med * 0.5 && num(x.price) <= med * 1.8);
