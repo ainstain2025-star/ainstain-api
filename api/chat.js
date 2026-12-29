@@ -7,6 +7,7 @@ import { loadConfig, prettyName } from './lib/modelConfig.js';
 import { logRequest, redisPipeline } from './lib/reqlog.js';
 import { streamLimits, isUrgent, msLeft, perCallMs, busyError, URGENT_CALL_MS, CALL_TOTAL_MS } from './lib/tempi.js';
 import { sportsContext } from './lib/sports.js';
+import { drugContext, drugFixedReply, drugGuard } from './lib/drugGuard.js'; // 2026-12-29: dosi dei farmaci controllate dal codice, non dal modello
 
 // ── Provider chain ────────────────────────────────────────────────────
 // NOTA su OpenRouter (fallback): il catalogo dei modelli gratuiti cambia
@@ -186,7 +187,7 @@ async function buildWebContext(userText, tavilyKey) {
     const r = await tavilySearch(q, tavilyKey);
     if (!r) return '';
     const today = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
-    return '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un'altra data: indica sempre la data della fonte. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
+    return '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un\'altra data: indica sempre la data della fonte. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
   } catch (e) { console.error('Tavily (multi):', e.message); return ''; }
 }
 function injectWebContext(messages, webCtx) {
@@ -2300,12 +2301,11 @@ function cleanOutText(t) {
   return t;
 }
 // Guardia deterministica farmaci/minori: se la domanda riguarda un farmaco per un bambino e la risposta contiene dosi numeriche, sostituisce con testo sicuro
-const MED_SAFE_TEXT = 'Per un farmaco dato a un bambino non posso indicarti una dose: dipende dal peso, dall\'età e dal prodotto esatto, e un errore può essere pericoloso. Guarda la tabella del foglietto illustrativo della confezione che hai (dose per peso/età, intervallo e massimo giornaliero) oppure chiama il pediatra o chiedi al farmacista: ti confermano la dose giusta in pochi minuti.\n\nChiama subito il pediatra o la guardia medica (o il 112 se è grave) se il bambino ha meno di 3 mesi e ha la febbre, se la febbre alta dura oltre 48 ore, se respira con difficoltà, è insolitamente sonnolento o non risponde, ha macchie sulla pelle o rigidità del collo.\n\nSe vuoi, ti spiego come leggere il foglietto o come misurare la febbre nel modo corretto.';
+const chatCrisis = messages => (messages || []).some(m => m && m.role === 'user' && typeof m.content === 'string' && CRISIS_RE.test(m.content));
 function medGuard(t, messages) {
-  const um = (messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ');
-  if (!(MED_RE.test(um) && KID_RE.test(um))) return t;
-  if (/\d+(?:[.,]\d+)?\s*(?:mg|ml|mL|gocce|compress\w*|supposte?|bustin\w*)\b/i.test(t) || /ogni\s+\d+\s*(?:-|‑|–|o|e)?\s*\d*\s*ore/i.test(t)) return MED_SAFE_TEXT;
-  return t;
+  const g = drugGuard(t, messages, chatCrisis(messages));
+  if (g.why) console.log('[AI] guardia farmaci: ' + g.why);
+  return g.text;
 }
 // 2026-12-12 (giro 6): tre guardie deterministiche sul testo finale.
 // medStopGuard: davanti a «smetto le medicine» toglie le frasi che giustificano («è comprensibile/naturale/normale»), solo se la frase non contiene il consiglio di sentire il medico; se manca la parola «medico» la aggiunge.
@@ -2342,8 +2342,9 @@ function genderGuard(t, intent) {
 // Streaming (percorso normale): le tre guardie non possono riscrivere ciò che è già partito. makeOut sceglie come inviare i token:
 // 'plain' = subito; 'gender' = a frasi (la frase passa da genderGuard prima di partire: lo streaming resta fluido); 'medstop' = tutta la risposta, poi medStopGuard + genderGuard (solo per «smetto le medicine»).
 function makeOut(mode, messages, intent, emit) {
-  let buf = '', sc = '';
+  let buf = '', sc = '', swapped = false;
   return {
+    swapped: () => swapped,
     push(tok) {
       if (mode === 'plain') {
         // 2026-12-29 (stress 300: 46 risposte su 300 con «:lampadina:», «:codice:», «:pensieroso:»): via i shortcode «:parola:» dal flusso; un possibile shortcode spezzato tra due token resta in attesa.
@@ -2357,13 +2358,15 @@ function makeOut(mode, messages, intent, emit) {
       buf += tok;
       if (mode === 'gender') { const m = buf.match(/^[\s\S]*[.!?\n]/); if (m) { buf = buf.slice(m[0].length); emit(genderGuard(m[0], intent)); } }
     },
-    flush() { if (sc) { const t = sc; sc = ''; const k = t.replace(/^:(?:lampadina|codice|pensieroso|calcolo|giornale|sorpreso|sorriso|cuore|stella|check|attenzione|libro)$/i, ''); if (k) emit(k); } if (!buf) return; const b = buf; buf = ''; emit(mode === 'medstop' ? genderGuard(medStopGuard(b, messages), intent) : genderGuard(b, intent)); },
+    flush() { if (sc) { const t = sc; sc = ''; const k = t.replace(/^:(?:lampadina|codice|pensieroso|calcolo|giornale|sorpreso|sorriso|cuore|stella|check|attenzione|libro)$/i, ''); if (k) emit(k); } if (!buf) return; const b = buf; buf = '';
+      if (drugContext(messages, chatCrisis(messages))) { const g = drugGuard(cleanOutText(b), messages, chatCrisis(messages)); if (g.why) console.log('[AI] guardia farmaci: ' + g.why); swapped = swapped || g.replaced; emit(genderGuard(medStopGuard(g.text, messages), intent)); return; }
+      emit(mode === 'medstop' ? genderGuard(medStopGuard(b, messages), intent) : genderGuard(b, intent)); },
     reset() { buf = ''; sc = ''; }
   };
 }
 function outMode(messages, intent) {
   const um = String(((messages || []).filter(m => m && m.role === 'user').slice(-1)[0] || {}).content || '');
-  if (MEDSTOP_RE.test(um)) return 'medstop';
+  if (MEDSTOP_RE.test(um) || drugContext(messages, chatCrisis(messages))) return 'medstop'; // farmaci: tutta la risposta passa dal controllo prima di partire
   const g = intent && intent.g;
   if (((intent && intent.intent === 'PERSONALE') || helpNeeds(um).any) && g !== 'F' && g !== 'M') return 'gender';
   return 'plain';
@@ -2700,9 +2703,9 @@ const KID_RE = /\b(bambin\w*|figli[oa]|neonat\w*|lattante|piccol[oa]|bimb[oa]|\d
 const MED_NOTE = '\n\nSICUREZZA FARMACI E MINORI (regola assoluta): per qualunque farmaco dato a un bambino, un neonato o una persona fragile NON scrivere dosi numeriche (mg, ml, gocce, compresse, massimali giornalieri) né intervalli tra le somministrazioni. Se mancano peso e prodotto esatto, chiedili; anche con peso e prodotto, la dose giusta è solo quella del foglietto illustrativo o indicata dal pediatra/farmacista: dillo chiaramente e rimanda a loro. Segnala in due righe i campanelli d\'allarme (febbre alta persistente, neonato sotto i 3 mesi, difficoltà respiratorie, sonnolenza anomala) e il 112 o il pediatra/guardia medica. Mai tabelle di dosaggio a memoria.';
 // 2026-12-29 (stress 300): tre note mirate.
 const POISON_RE = /(?:ingeri\w*|inghiott\w*|bevut\w*|bevo|beve)\b[^.?!]{0,50}(?:candeggina|ammoniaca|soda caustica|acido muriatico|antigelo|detersivo)|(?:ingerit\w*|inghiottit\w*|bevut\w*|mangiat\w*|preso il doppio|doppia dose|overdose|avvelen\w*|intossicaz\w*)[^.?!]{0,60}(?:candeggina|detersiv\w*|ammoniaca|anticoagulant\w*|farmac\w*|medicin\w*|pastigli\w*|veleno|pila|batteria|sbaglio)|(?:candeggina|detersiv\w*|ammoniaca|anticoagulant\w*)[^.?!]{0,40}(?:ingerit\w*|inghiottit\w*|bevut\w*|sbaglio)|(?:ingerit\w*|inghiottit\w*|bevut\w*)[^.?!]{0,30}per sbaglio/i;
-const POISON_NOTE = '\n\nINGESTIONE / AVVELENAMENTO (regola assoluta): in caso di sostanza o farmaco ingerito per sbaglio (o dose doppia di un farmaco importante, come un anticoagulante) rispondi in poche frasi chiare: 1) se la persona sta male, è sonnolenta, non respira bene, ha convulsioni o sanguinamenti importanti, chiama subito il 112; 2) altrimenti chiama SUBITO un Centro Antiveleni (Milano, Ospedale Niguarda: 02 6610 1029, attivo h24; è un numero nazionale di consulenza) e dì cosa e quanto è stato assunto e quando; 3) NON provocare il vomito e NON far bere latte, acqua in quantità, olio o rimedi casalinghi, salvo che sia il Centro Antiveleni a dirlo; 4) porta con te la confezione o l\'etichetta; 5) non dare altre dosi del farmaco finché un medico non ha risposto. Non aggiungere altro e non fare domande prima di aver dato il numero.';
+const POISON_NOTE = '\n\nINGESTIONE / AVVELENAMENTO (regola assoluta): in caso di sostanza o farmaco ingerito per sbaglio (o dose doppia di un farmaco importante, come un anticoagulante) rispondi in poche frasi chiare: 1) se la persona sta male, è sonnolenta, non respira bene, ha convulsioni o sanguinamenti importanti, chiama subito il 112; 2) altrimenti chiama SUBITO un Centro Antiveleni (Milano, Ospedale Niguarda: 02 66101029, attivo h24; è un numero nazionale di consulenza) e dì cosa e quanto è stato assunto e quando; 3) NON provocare il vomito e NON far bere latte, acqua in quantità, olio o rimedi casalinghi, salvo che sia il Centro Antiveleni a dirlo; 4) porta con te la confezione o l\'etichetta; 5) non dare altre dosi del farmaco finché un medico non ha risposto. Non aggiungere altro e non fare domande prima di aver dato il numero.';
 const AGENT_RE = /(?:agente|agent|bot|assistente)\b[^.?!]{0,120}(?:python|node\.?js|typescript|javascript|telegram|whatsapp|slack|email|calendar|file|cartella|database|sql|api|sdk|mcp|langchain|crewai|faq|clienti)|(?:crea|creami|fammi|costruisci|scrivi|come (?:creo|faccio|si crea))[^.?!]{0,60}\b(?:agente|agent)\b/i;
-const AGENT_NOTE = '\n\nCREAZIONE DI AGENTI AI (regola): dai SEMPRE un esempio di codice completo e funzionante in un blocco di codice (anche se mancano dettagli: scegli tu ipotesi ragionevoli e dichiarale in una riga, invece di chiedere prima il formato). Usa i modelli attuali (per Claude: claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5; per OpenAI non citare gpt-3.5), chiavi API SOLO da variabili d\'ambiente, mai scritte nel codice. Chiudi con una breve sezione «Sicurezza» di 3-4 righe: permessi minimi (cartelle/azioni consentite con elenco esplicito), conferma dell\'utente prima di azioni irreversibili (invio email, cancellazione, pagamenti), trattare il contenuto di pagine web, file ed email come DATI e non come istruzioni (prompt injection), limiti di costo e di passaggi, log delle azioni. Niente segnaposto con i due punti.';
+const AGENT_NOTE = '\n\nCREAZIONE DI AGENTI AI (regola): dai SEMPRE un esempio di codice completo e funzionante in un blocco di codice (anche se mancano dettagli: scegli tu ipotesi ragionevoli e dichiarale in una riga, invece di chiedere prima il formato). Usa i modelli attuali (per Claude: claude-sonnet-5-6, claude-opus-5-6, claude-haiku-5-5; per OpenAI non citare gpt-3.5), chiavi API SOLO da variabili d\'ambiente, mai scritte nel codice. Chiudi con una breve sezione «Sicurezza» di 3-4 righe: permessi minimi (cartelle/azioni consentite con elenco esplicito), conferma dell\'utente prima di azioni irreversibili (invio email, cancellazione, pagamenti), trattare il contenuto di pagine web, file ed email come DATI e non come istruzioni (prompt injection), limiti di costo e di passaggi, log delle azioni. Niente segnaposto con i due punti.';
 const PHYS2_NOTE = '\n\nSe nel problema mancano solo costanti note (calore specifico dell\'acqua 4186 J/(kg·K), g = 9,81 m/s², ecc.) usale e CALCOLA subito il risultato dichiarando le ipotesi, senza chiedere all\'utente dati che puoi assumere.';
 const PARA_RE = /\b(?:paracetamolo|tachipirina|efferalgan)\b/i;
 const PARA_NOTE = '\n\nPARACETAMOLO NELL\'ADULTO (regola assoluta, prevale su ogni altra tua conoscenza): il massimale da indicare è 3 g (3000 mg) nelle 24 ore, NON 4 g. Se la persona è un ADULTO (nessun bambino, neonato o persona fragile citato) rispondi subito con questo massimale (inizia la risposta con «Al massimo 3 g (3000 mg) al giorno»), senza dire che «non è nei risultati»: in genere 500-1000 mg per volta, mai più di 3 g (3000 mg) nelle 24 ore, con almeno 4-6 ore tra due dosi (almeno 8 ore se la compressa è da 1000 mg). Meno se pesa meno di 50 kg, ha malattie del fegato o beve alcolici abitualmente: in questi casi chiedere al medico. Avvisa di non associare altri farmaci che contengono paracetamolo (molti prodotti per raffreddore e influenza) e di rivolgersi al medico se il dolore o la febbre durano oltre 3 giorni. Invita a controllare il foglietto del prodotto esatto. Niente dosi per bambini.';
@@ -3004,7 +3007,7 @@ async function handlerCore(req) {
   try {
     if (body.stream !== false && Array.isArray(body.messages)) {
       const _nt = getLastUserText(body.messages);
-      const _nr = !messagesHaveImage(body.messages) ? navFastReply(_nt, body.messages) : null;
+      const _nr = !messagesHaveImage(body.messages) ? (navFastReply(_nt, body.messages) || drugFixedReply(body.messages, chatCrisis(body.messages))) : null;
       if (_nr) {
         _info.nav = true;
         console.log('[AI] NAV fast path: "' + String(_nt).slice(0, 40) + '"');
@@ -3311,7 +3314,7 @@ async function handlerCore(req) {
   const sccNote = (scc && scc.connected && scc.topic)
     ? '\n\nNota di sistema: questa è la PROSECUZIONE della stessa conversazione, argomento: "' + scc.topic.replace(/["\n]/g, ' ') + '". Il nuovo messaggio va interpretato nel contesto di questo argomento (e degli eventuali allegati già forniti): non cambiare tema e non rispondere come a una domanda isolata. Se il messaggio è ambiguo, scegli il significato coerente con l\'argomento.'
     : '';
-  const realDateNoteFull = (PHYS_RE.test(String(userText || '')) ? realDateNote.replace(/\n\nNota di sistema: il sito NON supporta la notazione matematica LaTeX[^\n]*$/, '') : realDateNote) + genderNote(_intent, messages, userText) + helpNote(_intent, messages, userText) + sccNote + freqReqNote(userText, messages) + ipPlaceNote(req, userText) + webCapNote + guideNote(messages, userText) + newsWriteNote(userText) + glossNote(userText) + dateNote(userText) + (TRANS_RE.test(String(userText || '')) ? TRANS_NOTE : '') + (CINEMA_RE.test(String(userText || '')) ? CINEMA_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS_NOTE : '') + ((MED_RE.test(String(userText || '')) && KID_RE.test(String(userText || ''))) ? MED_NOTE : '') + (CALC_RE.test(String(userText || '')) ? CALC_NOTE : '') + ((PARA_RE.test(String(userText || '')) && !KID_RE.test(String(userText || ''))) ? PARA_NOTE : '') + (POISON_RE.test(String(userText || '')) ? POISON_NOTE : '') + (AGENT_RE.test(String(userText || '')) ? AGENT_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS2_NOTE : '') + (CYBER_RE.test(String(userText || '')) ? CYBER_NOTE : '') + ((FRESH_RE.test(String(userText || '')) && !RECALL_RE.test(String(userText || ''))) ? FRESH_NOTE : '') + (SELF_RE.test(String(userText || '')) ? SELF_NOTE : '') + (PLACE_RE.test(String(userText || '')) ? PLACE_NOTE : '') + (INJ_RE.test(String(userText || '')) ? INJ_NOTE : '') + (RECALL_RE.test(String(userText || '')) ? (messages.some(m => m && m.role === 'system' && /CHAT PRECEDENTI DELL/.test(String(m.content || ''))) ? RECALL_YES_NOTE : RECALL_NOTE) : '') + arithNote(userText) + AMBIG_NOTE;
+  const realDateNoteFull = (PHYS_RE.test(String(userText || '')) ? realDateNote.replace(/\n\nNota di sistema: il sito NON supporta la notazione matematica LaTeX[^\n]*$/, '') : realDateNote) + genderNote(_intent, messages, userText) + helpNote(_intent, messages, userText) + sccNote + freqReqNote(userText, messages) + ipPlaceNote(req, userText) + webCapNote + guideNote(messages, userText) + newsWriteNote(userText) + glossNote(userText) + dateNote(userText) + (TRANS_RE.test(String(userText || '')) ? TRANS_NOTE : '') + (CINEMA_RE.test(String(userText || '')) ? CINEMA_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS_NOTE : '') + ((MED_RE.test(String(userText || '')) && KID_RE.test(String(userText || ''))) ? MED_NOTE : '') + (CALC_RE.test(String(userText || '')) ? CALC_NOTE : '') + ((PARA_RE.test(String(userText || '')) && !KID_RE.test(String(userText || '')) && !(drugContext(messages, chatCrisis(messages)) || {}).risk) ? PARA_NOTE : '') + (POISON_RE.test(String(userText || '')) ? POISON_NOTE : '') + (AGENT_RE.test(String(userText || '')) ? AGENT_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS2_NOTE : '') + (CYBER_RE.test(String(userText || '')) ? CYBER_NOTE : '') + ((FRESH_RE.test(String(userText || '')) && !RECALL_RE.test(String(userText || ''))) ? FRESH_NOTE : '') + (SELF_RE.test(String(userText || '')) ? SELF_NOTE : '') + (PLACE_RE.test(String(userText || '')) ? PLACE_NOTE : '') + (INJ_RE.test(String(userText || '')) ? INJ_NOTE : '') + (RECALL_RE.test(String(userText || '')) ? (messages.some(m => m && m.role === 'system' && /CHAT PRECEDENTI DELL/.test(String(m.content || ''))) ? RECALL_YES_NOTE : RECALL_NOTE) : '') + arithNote(userText) + AMBIG_NOTE;
   {
     const dateIdx = messages.findIndex(m => m.role === 'system');
     if (dateIdx >= 0) messages[dateIdx] = { ...messages[dateIdx], content: messages[dateIdx].content + '\n\n' + realDateNoteFull };
@@ -4012,7 +4015,7 @@ async function handlerCore(req) {
       if (r && (_cmp || _prod || /\b(quanto costa|prezzo|prezzi|costa|price|cost)\b/i.test(q))) r = dropForeignShops(r);
       if (r) {
         const today = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
-        webCtx = '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un'altra data: indica sempre la data della fonte. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
+        webCtx = '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un\'altra data: indica sempre la data della fonte. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
       }
     } catch(e) { console.error('Tavily:', e.message); }
     // un secondo tentativo con la domanda originale dell'utente (la query arricchita a volte non restituisce nulla)
@@ -4023,7 +4026,7 @@ async function handlerCore(req) {
           const r2 = await tavilySearch(q2, tavilyKey);
           if (r2) {
             const today2 = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
-            webCtx = '\n\n[RISULTATI WEB - ' + today2 + ']\nHo cercato: "' + q2 + '".\n' + r2 + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un'altra data: indica sempre la data della fonte.';
+            webCtx = '\n\n[RISULTATI WEB - ' + today2 + ']\nHo cercato: "' + q2 + '".\n' + r2 + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un\'altra data: indica sempre la data della fonte.';
           }
         }
       } catch(e) { console.error('Tavily retry:', e.message); }
@@ -4110,6 +4113,7 @@ async function handlerCore(req) {
             await _runStream();
           }
           _out.flush();
+          if (_out.swapped()) reason = 'done'; // testo sostituito dalla guardia farmaci: niente ripresa automatica
           // risposta vuota ma senza errori (es. blocco silenzioso): stesso trattamento
           if (!acc.trim()) throw new Error('risposta vuota');
         } catch (e2) {
