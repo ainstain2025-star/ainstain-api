@@ -823,6 +823,16 @@ async function searchSerper(query, key) {
   const ab = data.answerBox ? 'Risposta diretta: ' + decEnt(data.answerBox.answer || data.answerBox.snippet || '') + '\n\n' : '';
   return (ab.length > 22 ? ab : '') + (data.organic || []).slice(0, 5).map(r => '- ' + decEnt(r.title) + ': ' + decEnt(r.snippet) + ' (' + r.link + ')').join('\n');
 }
+// 2026-12-29 SHOPPING: nelle domande di prezzo i risultati web possono includere negozi di altri continenti (es. un negozio keniano per una TV):
+// per un utente italiano il prezzo e' sbagliato. Si scartano le righe con negozi di domini fuori Europa; il resto passa invariato.
+const FOREIGN_SHOP_RE = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:co\.ke|ke|com\.ng|ng|co\.za|za|co\.in|in|pk|com\.pk|bd|com\.bd|lk|ae|sa|com\.sa|eg|com\.eg|co\.id|id|com\.my|my|com\.ph|ph|vn|com\.vn|co\.th|cn|com\.cn|jp|co\.jp|kr|co\.kr|com\.br|br|mx|com\.mx|com\.au|co\.nz|ru|com\.tr|tr)(?=[\/\s):,|]|$)/i;
+function dropForeignShops(text) {
+  const lines = String(text || '').split('\n');
+  const kept = lines.filter(l => !FOREIGN_SHOP_RE.test(l));
+  if (kept.length === lines.length) return text;
+  console.log('[shopping] scartate ' + (lines.length - kept.length) + ' righe di negozi fuori Europa');
+  return kept.join('\n');
+}
 async function serperShopping(query, key, diag) {
   const dg = m => { try { if (Array.isArray(diag)) diag.push('shopping: ' + m); } catch (e) {} };
   if (!key) { dg('chiave assente'); return ''; }
@@ -3963,6 +3973,7 @@ async function handlerCore(req) {
           if (_sq2.length > 3) { const _shG = await serperShopping(_sq2, process.env.SERPER_API_KEY, _diagDeep); if (_shG) r = _shG + '\n\n' + (r || ''); }
         }
       }
+      if (r && (_cmp || _prod || /\b(quanto costa|prezzo|prezzi|costa|price|cost)\b/i.test(q))) r = dropForeignShops(r);
       if (r) {
         const today = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
         webCtx = '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
