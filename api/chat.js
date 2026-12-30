@@ -7,6 +7,7 @@ import { loadConfig, prettyName } from './lib/modelConfig.js';
 import { logRequest, redisPipeline } from './lib/reqlog.js';
 import { streamLimits, isUrgent, msLeft, perCallMs, busyError, URGENT_CALL_MS, CALL_TOTAL_MS } from './lib/tempi.js';
 import { sportsContext } from './lib/sports.js';
+import { isNewsQuestion, newsQuery, newsFilter } from './lib/newsGuard.js'; // 2026-12-30: notizie controllate contro le fonti
 import { drugContext, drugFixedReply, drugGuard } from './lib/drugGuard.js'; // 2026-12-29: dosi dei farmaci controllate dal codice, non dal modello
 
 // ── Provider chain ────────────────────────────────────────────────────
@@ -873,11 +874,21 @@ function slugQuery(u) {
     return seg.slice(0, 100);
   } catch (e) { return ''; }
 }
+// 2026-12-30: prima solo gli ultimi giorni (when:Nd) con le parole che contano, poi la ricerca libera; i titoli escono dal piu' recente.
 async function searchGoogleNews(query) {
+  if (isNewsQuestion(query)) {
+    const n = newsQuery(query);
+    for (const d of [n.days, 30]) { try { const r = await googleNewsRss(n.q + ' when:' + d + 'd'); if (r) return r; } catch (e) { console.log('[web] GoogleNews ' + d + 'g: ' + e.message); } }
+  }
+  return googleNewsRss(query);
+}
+async function googleNewsRss(query) {
   const res = await fetchTimeout('https://news.google.com/rss/search?hl=it&gl=IT&ceid=IT:it&q=' + encodeURIComponent(query), { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AInstAIn/1.0)' } }, 6000);
   if (!res.ok) throw new Error('GoogleNews ' + res.status);
   const xml = await res.text();
-  const items = xml.split('<item>').slice(1, 7);
+  const _dt = it => Date.parse((it.match(/<pubDate>([^<]+)/) || [])[1] || '') || 0;
+  let items = xml.split('<item>').slice(1, 25);
+  items = / when:\d+d$/.test(query) ? items.slice(0, 12).sort((a, b) => _dt(b) - _dt(a)).slice(0, 8) : items.slice(0, 6);
   const out = items.map(it => {
     const g = tag => { const m = it.match(new RegExp('<' + tag + '[^>]*>([\\s\\S]*?)</' + tag + '>')); return m ? decEnt(m[1]) : ''; };
     const d = g('pubDate'); const src = g('source');
@@ -1403,7 +1414,7 @@ async function tavilySearchRaw(query, apiKey, _retry, opts) {
   if (keyed) chain.push(['Tavily', () => searchTavily(query, apiKey)]);
   if (apiKey !== 'KEYLESS' && process.env.BRAVE_API_KEY) chain.push(['Brave', () => searchBrave(query, process.env.BRAVE_API_KEY)]);
   if ((apiKey !== 'KEYLESS' || (opts && opts.serperOnCap)) && process.env.SERPER_API_KEY) chain.push(['Serper', () => searchSerper(query, process.env.SERPER_API_KEY)]);
-  const newsy = NEWSY_RE.test(query);
+  const newsy = NEWSY_RE.test(query) || isNewsQuestion(query);
   let main = '', used = '';
   for (const [name, fn] of chain) {
     try { const r = await fn(); if (r && r.trim().length > 20) { main = r; used = name; break; } console.log('[web] ' + name + ' senza risultati'); }
@@ -3266,6 +3277,8 @@ async function handlerCore(req) {
   // («adesso», «stanotte»). I messaggi in prima persona su emozioni, famiglia, salute o crisi non cercano mai sul web, salvo parole esplicite di dati vivi.
   const _FIRST_PERSON_RE = /(?:^|[^a-zà-ù])(mi sento|mi sveglio|mi sono svegliat\w*|vorrei (?:solo )?(?:addormentarmi|sparire|morire|non svegliarmi|farla finita)|non (?:ce la )?faccio|non ne posso|ho paura|ho ansia|ho il cuore|sono (?:stanc|esaust|sol[oa]\b|trist|giù|disperat|spaventat|preoccupat|a pezzi)\w*|assisto|mi prendo cura|mio (?:marito|figlio|padre|compagno|fratello)|mia (?:moglie|figlia|madre|compagna|sorella)|farla finita|togliermi la vita|farmi del male|autolesion\w*|lassativ\w*|vomit\w*|abus\w*|mi picchia|mi minaccia|mi segue|violenz\w*)(?![a-zà-ù])/i;
   const _personalOrCrisis = _personalMsg || (_FIRST_PERSON_RE.test(String(userText || '')) && !/(?:^|[^a-zà-ù])(?:notizie|news|meteo|classifica|borsa|bitcoin|prezzo|prezzi|quanto costa|cerca|cercami|elezioni)(?![a-zà-ù])/i.test(String(userText || '')));
+  // 2026-12-30: una domanda esplicita di cronaca cerca sempre sul web, anche se il classificatore dice di no (a memoria il modello inventa)
+  if (!needsWeb && !messagesHaveImage(messages) && String(userText || '').length < 300 && /\b(?:ultime notizie|notizie (?:di|su|sul|sulla|del|della) |ultim'ora|(?:cosa|che cosa|che) (?:sta succedendo|è successo|succede) (?:a|ad|in|tra|fra|nel|nella|al|alla|con) |ci sono stati (?:attacchi|attentati|scontri))/i.test(String(userText || '').replace(/[’‘]/g, "'"))) needsWeb = true;
   if (needsWeb && !_hardWeb && (_personalOrCrisis || (RECALL_RE.test(String(userText || '')) && !/richiam|ritir|avvis|sicurezza/i.test(String(userText || ''))))) needsWeb = false;
   // 2026-12-21: «crea/preparami un file Word/Excel/PowerPoint/Access…» e' un compito di scrittura: niente ricerca web, e quindi niente
   // messaggio «nessuna fonte di ricerca» (visto su «verbale di riunione in Word»). Resta la ricerca se chiede esplicitamente notizie/dati vivi.
@@ -4085,7 +4098,9 @@ async function handlerCore(req) {
       let acc = '', cont = 0, lastInfo = null;
       const _urgent = isUrgent(recentNeeds(messages));
       const _emitTok = out => { if (!out) return; acc += out; send({ type: 'token', token: out }); };
-      const _out = makeOut(outMode(messages, typeof _intent !== 'undefined' ? _intent : null), messages, typeof _intent !== 'undefined' ? _intent : null, _emitTok);
+      const _om = outMode(messages, typeof _intent !== 'undefined' ? _intent : null);
+      const _nf = (webCtx && _om === 'plain' && !_cmp && !_prod && !_newsWrite && isNewsQuestion(userText)) ? newsFilter(webCtx, new Date(), _emitTok) : null;
+      const _out = makeOut(_om, messages, typeof _intent !== 'undefined' ? _intent : null, _nf ? t => _nf.push(t) : _emitTok);
       for (;;) {
         let reason = null, info = null;
         let msgs = finalMsgs;
@@ -4109,15 +4124,15 @@ async function handlerCore(req) {
             // 2026-11-22: se non e' uscito nulla, un secondo giro completo prima di arrendersi
             if (acc) throw e1;
             console.log('[AI] stream fallito senza testo (' + e1.message + '): secondo giro completo');
-            _out.reset();
+            _out.reset(); if (_nf) _nf.reset();
             await _runStream();
           }
-          _out.flush();
+          _out.flush(); if (_nf) _nf.flush();
           if (_out.swapped()) reason = 'done'; // testo sostituito dalla guardia farmaci: niente ripresa automatica
           // risposta vuota ma senza errori (es. blocco silenzioso): stesso trattamento
           if (!acc.trim()) throw new Error('risposta vuota');
         } catch (e2) {
-          _out.flush();
+          _out.flush(); if (_nf) _nf.flush();
           // 2026-12-25: risposta interrotta a meta' su un messaggio di crisi: si chiude con i numeri di aiuto invece che con un errore
           if (acc && !recentNeeds(messages).any) throw e2;
           const _um = (messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ');
@@ -4139,6 +4154,7 @@ async function handlerCore(req) {
         }
         if (reason !== 'truncated') {
           { const _ra = refusalAppend(acc, messages); if (_ra) { acc += _ra; send({ type: 'token', token: _ra }); console.log('[AI] rifiuto secco: aggiunta parte calda'); } }
+          if (_nf) { const _fin = _nf.finish(); if (_nf.removed().length) console.log('[AI] guardia notizie, frasi tolte: ' + _nf.removed().join(', ')); if (_fin) { acc += _fin; send({ type: 'token', token: _fin }); } }
           const _add = helpAppend(acc, messages, '');
           if (_add) { acc += _add; send({ type: 'token', token: _add }); console.log('[AI] numeri di aiuto mancanti aggiunti in coda'); }
         } else {
