@@ -5,6 +5,7 @@ import { freeDailyLimiter, abuseLimiter, abuseLimiterPremium, getClientIp } from
 import { generateImageWithFallback } from './lib/imageGen.js';
 import { loadConfig, prettyName } from './lib/modelConfig.js';
 import { logRequest, redisPipeline } from './lib/reqlog.js';
+import { tentativo, registraOmbra } from '../teslai/ombra.js'; // TeslAI in ombra: osserva, non sceglie
 import { streamLimits, isUrgent, msLeft, perCallMs, busyError, URGENT_CALL_MS, CALL_TOTAL_MS } from './lib/tempi.js';
 import { sportsContext } from './lib/sports.js';
 import { isNewsQuestion, newsQuery, newsFilter } from './_lib/newsGuard.js'; // 2026-12-30: notizie controllate contro le fonti
@@ -1916,6 +1917,7 @@ async function streamWithFallback(providers, messages, maxTokens, temperature, m
 async function _streamWithFallbackOnce(providers, messages, maxTokens, temperature, model, onToken, onDone, lim) {
   const why = [];
   const want = { provider: providers[0] && providers[0].name, model: model || (providers[0] && providers[0].model) };
+  if (lim.trace && lim.info) lim.info.cand = providers.filter(p => !(p.noDocs && hasAttachedDoc(messages))).map(p => p.name);
   let _invalidRetries = 0; // 2026-11-22: risposta vuota/non valida dell'ULTIMO provider -> si ritenta (il selettore casuale di OpenRouter cambia modello)
   for (let i = 0; i < providers.length; i++) {
     const p = providers[i];
@@ -1928,6 +1930,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
     let useModel = i === 0 ? resolveUsableModel(requestedModel, messages) : requestedModel;
     const _exImgHere = !!(p.exImg && messagesHaveImage(messages));
     if (_exImgHere) { useModel = process.env.MISTRAL_VISION_MODEL || 'mistral-small-latest'; console.log('[AI] foto di esercizio: provo ' + p.name + ' (' + useModel + ')'); }
+    const _tr = tentativo(lim, p.name, useModel);
     try {
       // 2026-12-17: un provider che non risponde non deve bloccare tutto: 18 s per la prima risposta, poi 20 s di silenzio al massimo
       const _sctl = new AbortController();
@@ -1940,7 +1943,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
           body: JSON.stringify({ model: useModel, messages: _exImgHere ? mistralImgMsgs(fit.messages) : fit.messages, max_tokens: fit.maxTokens, temperature, stream: true, ...(p.extraBody || {}) }),
         });
       } finally { clearTimeout(_hdrTm); }
-      if (res.status === 429 || res.status === 503) { let _m = ''; try { _m = (await res.text()).replace(/\s+/g, ' ').slice(0, 160); } catch {} console.log('[AI] ' + p.name + ' rate limited, next... ' + _m); notePressure(); why.push(p.name + ' sovraccarico (' + res.status + ')' + (_m ? ' ' + _m : '')); continue; }
+      if (res.status === 429 || res.status === 503) { let _m = ''; try { _m = (await res.text()).replace(/\s+/g, ' ').slice(0, 160); } catch {} console.log('[AI] ' + p.name + ' rate limited, next... ' + _m); notePressure(); _tr.ko(res.status + ' ' + _m); why.push(p.name + ' sovraccarico (' + res.status + ')' + (_m ? ' ' + _m : '')); continue; }
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');
         let readableMsg = errBody.slice(0, 200);
@@ -1950,7 +1953,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
           else if (parsed?.message) readableMsg = parsed.message;
         } catch {}
 
-        if (isBlockedAccountError(res.status, readableMsg + ' ' + errBody)) { markBlocked(p.name, readableMsg); continue; }
+        if (isBlockedAccountError(res.status, readableMsg + ' ' + errBody)) { _tr.ko('bloccato'); markBlocked(p.name, readableMsg); continue; }
         // AUTO-RIPARAZIONE (stessa logica di callWithFallback)
         let recovered = false;
         if (i === 0 && isModelNotFoundError(res.status, readableMsg)) {
@@ -2019,7 +2022,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
                     invalidDetected = true;
                   } else {
                     validated = true;
-                    onToken(pendingText); emitted = true;
+                    _tr.primo(); onToken(pendingText); emitted = true;
                     pendingText = '';
                   }
                 }
@@ -2030,7 +2033,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
             if (!invalidDetected && j.choices?.[0]?.finish_reason) {
               if (!validated && pendingText) {
                 if (looksLikeInvalidCompletion(pendingText)) invalidDetected = true;
-                else { onToken(pendingText); emitted = true; pendingText = ''; }
+                else { _tr.primo(); onToken(pendingText); emitted = true; pendingText = ''; }
               }
               // 2026-10-19: risposta conclusa senza nemmeno un carattere (es. blocco di sicurezza del provider):
               // si passa al provider successivo invece di lasciare una bolla vuota.
@@ -2045,8 +2048,10 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
         console.log('[AI] ' + p.name + ' streaming non valido (probabile modello di moderazione): "' + pendingText.slice(0, 80) + '" — provo il prossimo provider');
         throw new Error(p.name + ': risposta non valida (modello di moderazione)');
       }
+      if (emitted) _tr.ok(); else _tr.ko('risposta vuota');
       return;
     } catch(e) {
+      _tr.ko(e.message);
       console.log('[AI] ' + p.name + ' stream error: ' + e.message);
       why.push(String(e.message).slice(0, 90));
       if (p === providers[providers.length - 1] && _invalidRetries < 3 && /non valida|moderazione/i.test(String(e.message))) {
@@ -2904,7 +2909,7 @@ const REQINFO = new WeakMap();
 const EST_CHARS_PER_TOKEN = 3.6;
 export default async function handler(req) {
   const t0 = Date.now();
-  const info = { premium: false, ip: '', q: '', inChars: 0, mode: '', test: '', nav: false };
+  const info = { premium: false, ip: '', q: '', inChars: 0, mode: '', test: '', nav: false, trace: [] };
   REQINFO.set(req, info);
   const res = await handlerCore(req);
   try {
@@ -2936,6 +2941,7 @@ export default async function handler(req) {
         const tin = Math.round(info.inChars / EST_CHARS_PER_TOKEN), tout = Math.round(outChars / EST_CHARS_PER_TOKEN);
         try { ctrl.enqueue(enc.encode('data: ' + JSON.stringify({ type: 'usage', tin, tout, est: true, ms: Date.now() - t0 }) + '\n\n')); } catch {}
         try { await logRequest({ ...base(), tin, tout, model, provider, err: err || (outChars === 0 && !info.nav ? 'risposta vuota' : '') }); } catch {}
+        try { await Promise.race([registraOmbra(info, redisPipeline), new Promise(r => setTimeout(r, 1500))]); } catch {}
       },
     });
     return new Response(res.body.pipeThrough(ts), { status: res.status, headers: res.headers });
@@ -4148,7 +4154,8 @@ async function handlerCore(req) {
             { role: 'assistant', content: acc.slice(-4000) },
             { role: 'user', content: 'La tua risposta si è interrotta per il limite di lunghezza. Riprendi ESATTAMENTE dal punto in cui ti sei fermato (anche a metà frase), senza ripetere nulla di ciò che hai già scritto, senza introduzioni e senza scusarti. Mantieni lo stesso formato e la stessa lingua, e completa tutto ciò che la richiesta iniziale chiedeva.' }];
         }
-        const _lim = { ...streamLimits(_urgent, _reqT0), urgent: _urgent };
+        const _ri = REQINFO.get(req) || {};
+        const _lim = { ...streamLimits(_urgent, _reqT0), urgent: _urgent, trace: _ri.trace, info: _ri };
         const _runStream = () => streamWithFallback(providersRun, msgs, maxTokens, temperature, smartModel,
           tok => { _out.push(tok); },
           // FIX 2026-09-19: propaga quale modello/provider ha risposto davvero (tag discreto in UI e diagnosi senza aprire i log)
