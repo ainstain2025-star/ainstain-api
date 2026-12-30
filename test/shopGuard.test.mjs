@@ -5,6 +5,10 @@ const s25 = P([o('Samsung Galaxy S25 FE 128GB', '497,99 €', 'refurbed.it'), o(
 eq('ricondizionato e cover fuori', s25.map(x => x.n), [510, 529.9, 559]); eq('negozio noto', B(s25).shop, 'Unieuro');
 const ps = P([o('Sony PlayStation 5 Slim', '1.499,00 €', 'X'), o('Sony PlayStation 5 Slim', '499,00 €', 'Andrea Lolli Web'), o('Sony PlayStation 5 Slim NBA 2K26 Bundle', '499,99 €', 'MediaWorld'), o('PlayStation 5 Slim Digital', '449,00 €', 'Unieuro'), o('PlayStation 5 Slim', '520,00 €', 'Euronics')], 'PlayStation 5 Slim');
 eq('bundle e anomali fuori', ps.map(x => x.n), [449, 499, 520]);
+const ps2 = P([o('Sony PlayStation 5 Slim', '499,00 €', 'Andrea Lolli Web'), o('Sony PlayStation 5 Slim', '529,00 €', 'Unilibro.it'), o('PlayStation 5 Slim', '949,00 €', 'Distiphone'), o('PlayStation 5 Slim', '993,00 €', 'MediaWorld'), o('PlayStation 5 Slim', '1.050,00 €', 'X1'), o('PlayStation 5 Slim', '1.100,00 €', 'X2')], 'PlayStation 5 Slim');
+eq('maggioranza cara', ps2.map(x => x.n), [499, 529]);
+eq('basso isolato fuori', P([o('Dyson V15', '49,00 €', 'X'), o('Dyson V15', '549,00 €', 'QVC'), o('Dyson V15', '599,00 €', 'Unieuro')], 'Dyson V15').map(x => x.n), [549, 599]);
+eq('marketplace caro', B([{ n: 499, shop: 'A', known: false }, { n: 993, shop: 'MediaWorld', known: true }]).n, 499);
 eq('veicoli', P([o('Vespa Primavera 125 modellino', '30 €', 'Amazon')], 'Vespa Primavera 125'), []);
 for (const [t, w] of [['Quanto costa una PlayStation 5 Slim?', 'PlayStation 5 Slim'], ['Prezzo Garmin Forerunner 265', 'Garmin Forerunner 265'], ['Prezzo di AirPods Pro 3', 'AirPods Pro 3'], ['Qual è il prezzo dell\'iPhone 17?', 'iPhone 17'], ['Quanto costa una Vespa Primavera 125?', null], ['Quanto costa un iPhone 17 usato?', null], ['Quanto costa riparare un iPhone 17?', null], ['iPhone 17', null]]) eq('domanda: ' + t, Q(t), w);
 const rep = priceReply('Samsung Galaxy S25 FE', s25, now); eq('risposta', /da 529,90 €\*\* \(Unieuro\)/.test(rep) && /Negozio Ignoto a 510,00/.test(rep) && /30 dicembre 2026/.test(rep), true);

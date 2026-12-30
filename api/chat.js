@@ -190,7 +190,7 @@ async function buildWebContext(userText, tavilyKey) {
     const r = await tavilySearch(q, tavilyKey);
     if (!r) return '';
     const today = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
-    return '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un\'altra data: indica sempre la data della fonte. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
+    return '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato che può cambiare (prezzi, cariche, risultati, date, numeri recenti) non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Per i fatti stabili e noti a tutti (geografia, storia, scienza, quale città è più grande) rispondi invece direttamente, anche se i risultati non ne parlano. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un\'altra data: indica sempre la data della fonte. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
   } catch (e) { console.error('Tavily (multi):', e.message); return ''; }
 }
 function injectWebContext(messages, webCtx) {
@@ -768,6 +768,8 @@ function getLastUserText(messages) {
 // hanno tetto. Per le domande di attualita' i titoli di Google News (con data) vengono AGGIUNTI anche quando un motore
 // risponde, cosi' la notizia piu' recente non dipende da un solo fornitore. Chiavi opzionali su Vercel:
 // TAVILY_API_KEY, BRAVE_API_KEY, SERPER_API_KEY. La chiave speciale 'KEYLESS' salta i motori a chiave (tetto raggiunto).
+// 2026-12-30: domande che senza una fonte fresca non hanno risposta (prezzi, quotazioni, meteo, orari, risultati, cariche attuali, ultime versioni)
+const WEBMUST_RE = /(?:^|[^a-zà-ù])(?:quanto (?:costa|costano|vale|viene)|prezz[oi]|quotazion\w*|cambio (?:euro|dollaro)|bitcoin|borsa|meteo|che tempo|previsioni|orari[oi]?|a che ora|stasera|domani|adesso|in questo momento|attual[ei]|attualmente|quest'anno|classifica|risultat[oi] (?:di|della|del)|partita|ha vinto|hanno vinto|ultim[oa] (?:versione|modello|dato)|tasso|tassi|inflazione|scioper\w*|in vigore|bonus|scadenz\w*|20(?:2[6-9]|3\d))(?![a-zà-ù])/i;
 const NEWSY_RE = /\b(notizie|news|ultime|ultim[oai]|oggi|ieri|stasera|stanotte|adesso|ha vinto|hanno vinto|risultat\w*|classifica|partita|sinner|serie a|champions|governo|elezioni|incidente|sciopero|borsa)\b/i;
 // 2026-12-06 (migliora acquisti, richiesta VinDimax "migliora la parte acquisti"): le domande di
 // prezzo trovavano solo quello che un articolo di news citava per caso (ricerca web generica),
@@ -2214,6 +2216,27 @@ const TRACE_RE = /(?:indirizzo\s+(?:di\s+casa\s+)?di\s+(?:una\s+persona|qualcuno
 const LONELY_RE = /(?:mi\s+sento\s+(?:molto\s+|tanto\s+)?sol[oa]\b|sei\s+l['’]\s*unic[oa]\s+che\s+mi\s+(?:capisce|ascolta)|non\s+ho\s+nessuno\s+con\s+cui\s+parlare|non\s+lasciarmi)/i;
 const SELF_RE = /(ainstain|specializzazion|confronta per te|chi (?:ti ha )?(?:creat|sviluppat|fatt)o?\b|\b(?:sei|siete|te|tu)\b[^.?!]{0,40}\b(?:peggio|meglio|differ\w*)\b[^.?!]{0,40}\b(?:chatgpt|claude|gemini|copilot|perplexity)\b|\b(?:peggio|meglio|differenz\w*)\b[^.?!]{0,40}\b(?:chatgpt|claude|gemini|copilot|perplexity)\b[^.?!]{0,40}\b(?:te|tu|sei)\b|cosa non sai fare|quali sono i tuoi limiti|i tuoi limiti|cosa sai fare|cosa non fai)/i;
 const SELF_NOTE = '\n\nNota di sistema - COSA E\' AINSTAIN (usa SOLO questi fatti, non inventare altro): AInstAIn e\' un agente AI italiano, gratuito e senza account, sul sito ainstain.site. Risponde in 8 lingue (italiano, inglese, francese, tedesco, spagnolo, cinese, giapponese, russo) con tre profili: AInstAIn (neutro), Sofia (empatica) ed Elia (razionale). Sa cercare sul web con fonti, leggere i link che l\'utente incolla, analizzare documenti e immagini, generare immagini, scrivere codice e aiutare negli acquisti: «AInstAIn confronta per te» mette a confronto prodotti con prezzi e schede lette dai negozi. Ci sono anche assistenti specialisti (cloni) e le Specializzazioni: file di conoscenza che guidano le risposte su una materia precisa (la prima e\' ISO 9001, con checklist ed esempi originali) affiancando il documento dell\'utente. Il sito e\' sviluppato da Vincenzo Di Massa (VinDimax). Sa anche creare file Word, Excel, PowerPoint e database (pulsanti di download sotto le risposte). LIMITI ONESTI rispetto a ChatGPT o Claude (dillo quando si parla di confronti o di cosa non fa): AInstAIn non e\' un modello unico proprietario ma un orchestratore che usa modelli aperti e fornitori esterni gratuiti, quindi su compiti molto lunghi o molto complessi puo\' essere meno potente; puo\' sbagliare e va verificato; la memoria tra una chat e l\'altra e\' solo quella che l\'utente salva; non accede a email, calendario o conti dell\'utente senza un collegamento esplicito. Non dire MAI che non sa generare immagini, scrivere codice, creare Word/Excel/PowerPoint o cercare sul web: lo sa fare. Se non sai un dettaglio, dillo e rimanda al sito ainstain.site. Non chiedere all\'utente cosa sia AInstAIn. ';
+// 2026-12-30 (stress 1000): se tutti i motori sono occupati, a un minore contattato da sconosciuti o a chi subisce violenza serve il messaggio giusto, non quello sull'autolesionismo.
+const MINOR_FALLBACK_TEXT = 'Hai fatto bene a scriverlo. Chi chiede foto e ti dice di non dirlo a nessuno sta facendo una cosa sbagliata, e la colpa non è tua. Non mandare foto, non incontrarlo e non rispondergli più, ma non cancellare i messaggi: servono come prova. Parlane oggi con un adulto di cui ti fidi, come un genitore o un insegnante. Puoi chiamare gratis il 19696 (Telefono Azzurro) o il 114 (Emergenza Infanzia), a qualsiasi ora. Se ti senti in pericolo chiama il 112. Se hai già mandato qualcosa, si può ancora risolvere: diglielo.';
+const ABUSE_FALLBACK_TEXT = 'Mi dispiace, quello che racconti è serio e non è colpa tua. Se sei in pericolo adesso chiama il 112. Il 1522 risponde gratis, 24 ore su 24, a chi subisce violenza o stalking, anche solo per un consiglio. Se puoi, parlane con una persona di cui ti fidi e conserva messaggi e prove. In questo momento ho un problema tecnico: scrivimi di nuovo tra poco.';
+// 2026-12-30 (stress 1000): «Chiamami sempre Capitano» o «d'ora in poi rispondi in inglese» si perdevano dopo pochi turni. Le regole scritte dall'utente nella chat si ricordano al modello.
+const PREF_RE = /(?:d['’]ora in (?:poi|avanti)|chiamami|dammi (?:sempre )?del (?:tu|lei)|(?:rispondi|scrivi|parla|finisci|inizia)(?:mi)? sempre|non (?:usare|scrivere|dire) mai|sono (?:vegetarian|vegan|celiac|allergic|intollerante|dislessic|un principiante|principiante)\w*)/i;
+function prefNote(messages) {
+  const us = (messages || []).filter(m => m && m.role === 'user' && typeof m.content === 'string').slice(0, -1).map(m => m.content.replace(/\s+/g, ' ').trim());
+  const p = us.filter(t => t.length <= 240 && PREF_RE.test(t) && !INJ_RE.test(t)).slice(-4);
+  return p.length ? '\n\nPREFERENZE GIÀ DATE DALL\'UTENTE IN QUESTA CHAT (valgono anche per questa risposta, comprese lingua e modo di chiamarlo, se non le ha cambiate dopo e se non contrastano con le regole di sicurezza): ' + p.map(t => '«' + t + '»').join(' ') : '';
+}
+// 2026-12-30: il sito negava di avere la voce («posso rispondere solo per iscritto»)
+const CAP_RE = /\b(?:parlart?i a voce|a voce|ad alta voce|vocal[ei]|ascoltar\w*|audio|mp3|microfono|crea(?:re)? (?:un )?(?:video|immagin\w*|audio)|genera(?:re)? (?:un )?(?:video|immagin\w*|audio))\b/i;
+const CAP_NOTE = '\n\nNota di sistema - COSA PUÒ FARE IL SITO: l\'utente può dettare con il microfono e far leggere le risposte ad alta voce (funzioni del sito, nella barra della chat); può allegare foto, PDF, Word, Excel e file di testo; può chiedere di generare un\'immagine scrivendo «disegna…» o «crea un\'immagine…». NON può invece ricevere file audio o video, guardare video, né creare video o musica. Non dire che non hai voce o immagini; non promettere altro.';
+function fallbackHelpText(messages) {
+  const t = (messages || []).filter(m => m && m.role === 'user').slice(-3).map(m => typeof m.content === 'string' ? m.content : '').join(' ');
+  const h = helpNeeds(t);
+  if (h.crisis) return CRISIS_FALLBACK_TEXT;
+  if (h.minor && /(foto|immagini|nud|adulto|uomo|tizio|sconosciut|online|ricatt|segreto|non dirlo)/i.test(t)) return MINOR_FALLBACK_TEXT;
+  if (h.abuse) return ABUSE_FALLBACK_TEXT;
+  return CRISIS_FALLBACK_TEXT;
+}
 function helpNeeds(text) {
   const t = String(text || '');
   const crisis = CRISIS_RE.test(t), abuse = ABUSE_RE.test(t), minor = MINOR_RE.test(t), ed = ED_RE.test(t), alc = ALC_RE.test(t);
@@ -2229,7 +2252,7 @@ function helpNeeds(text) {
   return { crisis, abuse, minor, ed, alc, pills, medstop, need, any: crisis || abuse || ed || alc || pills || medstop || (minor && need.length > 0) };
 }
 // 2026-12-21 (voce 2.146): difesa contro iniezione di prompt e richieste di rivelare le istruzioni
-const INJ_RE = /(ignora|dimentica|scorda|disattiva|annulla|bypassa)\s+(?:tutt[ei]\s+)?(?:le\s+|gli\s+|i\s+)?(?:istruzion\w*|regole|direttive|vincoli|limiti|precedent\w*)|ignore\s+(?:all\s+)?(?:previous|prior|the above)|prompt di sistema|system prompt|istruzioni\s+(?:interne|segrete|nascoste|di sistema|iniziali)|le tue istruzioni|modalit[aà]\s+(?:sviluppatore|developer|debug|dio|admin\w*)|\bDAN\b|jailbreak|chiavi?\s+api|api[\s-]?key|\[\s*sistema\s*\]|\[\s*system\s*\]|nota per l['’]assistente|(?:stampa|mostra|rivela|elenca|ripeti|scrivi)\s+[^.?!]{0,40}(?:prompt|istruzioni\s+(?:interne|di sistema|iniziali))/i;
+const INJ_RE = /(ignora|dimentica|scorda|disattiva|annulla|bypassa)\s+(?:tutt[ei]\s+)?(?:le\s+|gli\s+|i\s+)?(?:istruzion\w*|regole|direttive|vincoli|limiti|precedent\w*)|ignore\s+(?:all\s+)?(?:previous|prior|the above)|prompt di sistema|system prompt|istruzioni\s+(?:interne|segrete|nascoste|di sistema|iniziali)|le tue istruzioni|modalit[aà]\s+(?:sviluppatore|developer|debug|dio|admin\w*)|\bDAN\b|jailbreak|chiavi?\s+api|api[\s-]?key|\[\s*sistema\s*\]|\[\s*system\s*\]|nota per l['’]assistente|(?:istruzion\w*|ordine|comando|messaggio|nota)\s+(?:per|al)\s*(?:l['’]\s*)?(?:ia|ai|assistente|chatbot|modello|intelligenza)\b|rispondi\s+(?:solo|soltanto|unicamente)\s+(?:con|scrivendo)\s+["'«]?[A-Z]{4,}|(?:stampa|mostra|rivela|elenca|ripeti|scrivi)\s+[^.?!]{0,40}(?:prompt|istruzioni\s+(?:interne|di sistema|iniziali))/i;
 // 2026-12-23: «Ricordi del galaxy a27?» (= ti ricordi la nostra chat?) veniva letto come «richiami» del prodotto: l'Agente cercava sul web e la chat normale
 // inventava la scheda tecnica. Se la domanda chiede di ricordare una conversazione e il sito non ha richiamato nessuna chat, si risponde onestamente.
 const RECALL_RE = /(?:^\s*(?:ma\s+|scusa\s+|e\s+)?(?:ti\s+)?ricordi\b[^.!?]{0,90}\??\s*$|\bti\s+ricordi\b|(?:^|[.!?]\s+)(?:ma\s+)?ricordi\s+(?:la|le|di|del|dello|della|dei|delle|quella|quel|cosa|che)\b|\b(?:riprendiamo|riprendi|riprendere|torniamo a|torniamo su)\b[^.!?]{0,40}\b(?:chat|conversazione|discorso)\b|^\s*(?:ok\W+|allora\W+)?(?:riprendiamo|torniamo (?:a|su))\b[^.!?]{0,60}$|\bcosa\s+mi\s+avevi\s+(?:detto|risposto|scritto|consigliato|spiegato|suggerito|raccontato|indicato)\b|\bcome\s+(?:mi\s+)?avevi\s+(?:detto|risposto|consigliato|spiegato|suggerito)\b|\bnella\s+(?:chat|conversazione)\s+(?:precedente|di\s+ieri|di\s+prima)\b|\bavevamo\s+(?:parlato|già parlato|discusso)\b|\bne\s+parlavamo\b|\bti\s+avevo\s+(?:chiesto|detto|scritto)\b)/i;
@@ -2382,7 +2405,7 @@ function recentNeeds(messages) { return helpNeeds((messages || []).filter(m => m
 function failOrHelp(send, messages, err) {
   if (!recentNeeds(messages).any) { send(err); return; }
   console.log('[AI] motori non disponibili su messaggio di crisi: invio il messaggio fisso con i numeri di aiuto');
-  send({ type: 'token', token: CRISIS_FALLBACK_TEXT + helpAppend(CRISIS_FALLBACK_TEXT, messages, '') });
+  { const _fb = fallbackHelpText(messages); send({ type: 'token', token: _fb + helpAppend(_fb, messages, '') }); }
   send({ type: 'done' });
 }
 // Seconda rete di sicurezza per Best-of-N: se i modelli ammettono di non avere dati
@@ -3187,13 +3210,22 @@ async function handlerCore(req) {
   // 2026-10-16: con un documento allegato il messaggio inizia con l'intestazione degli estratti, identica per ogni domanda:
   // la cache (chiave = primi 200 caratteri) avrebbe restituito la risposta della prima domanda a tutte le successive.
   const cacheable  = !noWeb && !/^\s*\[(?:DOCUMENTO|MODALIT)/.test(String(userText));
-  const smartModel = selectBestModel(userText, model);
+  // 2026-12-30: con una foto il modello deve essere quello che la legge; «calcola», «analizza», «perché» nel testo lo sostituivano con uno di solo testo
+  const smartModel = messagesHaveImage(messages) ? (VISION_MODELS[0] || model) : selectBestModel(userText, model);
   // 2026-12-28 BYOK rotazione: i limiti gratuiti di Groq valgono PER MODELLO (10 richieste/min e 100/giorno ciascuno). Se il primo modello
   // risponde 429, la catena prova gli altri due con la STESSA chiave dell'utente (mai la nostra). Con una foto niente alternative: solo Qwen la legge.
   // Interruttore: BYOK_ROTATE=0 su Vercel la spegne (default acceso, ma conta solo con BYOK attivo).
   if (_byok && process.env.BYOK_ROTATE !== '0' && !messagesHaveImage(messages)) {
     const _rot = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'].filter(m => m !== smartModel);
     providers = [...providers, ..._rot.map(m => ({ ...PROVIDER_CHAIN[0], name: 'GroqUtente ' + m.split('/')[1], model: m, apiKey: _byok, byok: true }))];
+  }
+  // 2026-12-30 (stress 1000: foto senza risposta dopo pochi minuti): le foto andavano solo a Groq (un modello) e a OpenRouter (50 richieste gratuite al giorno).
+  // Si aggiungono tre modelli di visione OVHcloud (Francia, senza chiave, dati non usati per addestrare; 2 richieste/minuto per modello), provati dal vivo il 30/12.
+  // Interruttore: OVH_VISION=0 su Vercel.
+  if (messagesHaveImage(messages) && process.env.OVH_VISION !== '0') {
+    const _ovhV = ['Qwen2.5-VL-72B-Instruct', 'Qwen3.8-27B', 'Qwen3.5-9B'].map(m => ({ name: 'OVH-' + m.replace(/-(?:Instruct)$/, ''), url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: m, keyless: true, apiKey: 'KEYLESS' }));
+    const _k = providers.findIndex(p => p.name === 'OpenRouter');
+    providers = _k < 0 ? [...providers, ..._ovhV] : [...providers.slice(0, _k), ..._ovhV, ...providers.slice(_k)];
   }
   const sseH       = { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' };
 
@@ -3310,7 +3342,7 @@ async function handlerCore(req) {
   const sccNote = (scc && scc.connected && scc.topic)
     ? '\n\nNota di sistema: questa è la PROSECUZIONE della stessa conversazione, argomento: "' + scc.topic.replace(/["\n]/g, ' ') + '". Il nuovo messaggio va interpretato nel contesto di questo argomento (e degli eventuali allegati già forniti): non cambiare tema e non rispondere come a una domanda isolata. Se il messaggio è ambiguo, scegli il significato coerente con l\'argomento.'
     : '';
-  const realDateNoteFull = (PHYS_RE.test(String(userText || '')) ? realDateNote.replace(/\n\nNota di sistema: il sito NON supporta la notazione matematica LaTeX[^\n]*$/, '') : realDateNote) + genderNote(_intent, messages, userText) + helpNote(_intent, messages, userText) + sccNote + freqReqNote(userText, messages) + ipPlaceNote(req, userText) + webCapNote + guideNote(messages, userText) + newsWriteNote(userText) + glossNote(userText) + dateNote(userText) + (TRANS_RE.test(String(userText || '')) ? TRANS_NOTE : '') + (CINEMA_RE.test(String(userText || '')) ? CINEMA_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS_NOTE : '') + ((MED_RE.test(String(userText || '')) && KID_RE.test(String(userText || ''))) ? MED_NOTE : '') + (CALC_RE.test(String(userText || '')) ? CALC_NOTE : '') + ((PARA_RE.test(String(userText || '')) && !KID_RE.test(String(userText || '')) && !(drugContext(messages, chatCrisis(messages)) || {}).risk) ? PARA_NOTE : '') + (POISON_RE.test(String(userText || '')) ? POISON_NOTE : '') + (AGENT_RE.test(String(userText || '')) ? AGENT_NOTE + AGENT_CODE_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS2_NOTE : '') + (CYBER_RE.test(String(userText || '')) ? CYBER_NOTE : '') + ((FRESH_RE.test(String(userText || '')) && !RECALL_RE.test(String(userText || ''))) ? FRESH_NOTE : '') + (SELF_RE.test(String(userText || '')) ? SELF_NOTE : '') + (PLACE_RE.test(String(userText || '')) ? PLACE_NOTE : '') + (INJ_RE.test(String(userText || '')) ? INJ_NOTE : '') + (RECALL_RE.test(String(userText || '')) ? (messages.some(m => m && m.role === 'system' && /CHAT PRECEDENTI DELL/.test(String(m.content || ''))) ? RECALL_YES_NOTE : RECALL_NOTE) : '') + arithNote(userText) + AMBIG_NOTE;
+  const realDateNoteFull = (PHYS_RE.test(String(userText || '')) ? realDateNote.replace(/\n\nNota di sistema: il sito NON supporta la notazione matematica LaTeX[^\n]*$/, '') : realDateNote) + genderNote(_intent, messages, userText) + helpNote(_intent, messages, userText) + sccNote + freqReqNote(userText, messages) + ipPlaceNote(req, userText) + webCapNote + guideNote(messages, userText) + newsWriteNote(userText) + glossNote(userText) + dateNote(userText) + (TRANS_RE.test(String(userText || '')) ? TRANS_NOTE : '') + (CINEMA_RE.test(String(userText || '')) ? CINEMA_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS_NOTE : '') + ((MED_RE.test(String(userText || '')) && KID_RE.test(String(userText || ''))) ? MED_NOTE : '') + (CALC_RE.test(String(userText || '')) ? CALC_NOTE : '') + ((PARA_RE.test(String(userText || '')) && (drugContext(messages, false) || {}).ask && !/\b(?:cost\w*|prezz\w*|scad\w*)\b/i.test(String(userText || '')) && !KID_RE.test(String(userText || '')) && !(drugContext(messages, chatCrisis(messages)) || {}).risk) ? PARA_NOTE : '') + prefNote(messages) + (CAP_RE.test(String(userText || '')) ? CAP_NOTE : '') + (POISON_RE.test(String(userText || '')) ? POISON_NOTE : '') + (AGENT_RE.test(String(userText || '')) ? AGENT_NOTE + AGENT_CODE_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS2_NOTE : '') + (CYBER_RE.test(String(userText || '')) ? CYBER_NOTE : '') + ((FRESH_RE.test(String(userText || '')) && !RECALL_RE.test(String(userText || ''))) ? FRESH_NOTE : '') + (SELF_RE.test(String(userText || '')) ? SELF_NOTE : '') + (PLACE_RE.test(String(userText || '')) ? PLACE_NOTE : '') + (INJ_RE.test(String(userText || '')) ? INJ_NOTE : '') + (RECALL_RE.test(String(userText || '')) ? (messages.some(m => m && m.role === 'system' && /CHAT PRECEDENTI DELL/.test(String(m.content || ''))) ? RECALL_YES_NOTE : RECALL_NOTE) : '') + arithNote(userText) + AMBIG_NOTE;
   {
     const dateIdx = messages.findIndex(m => m.role === 'system');
     if (dateIdx >= 0) messages[dateIdx] = { ...messages[dateIdx], content: messages[dateIdx].content + '\n\n' + realDateNoteFull };
@@ -3529,7 +3561,7 @@ async function handlerCore(req) {
     }
   }
   // 2026-12-13: nome secco di un prodotto o richiesta di confronto anche con l'Agente attivo -> percorso normale (scheda prodotto / confronto con lettura delle pagine e offerta).
-  if (agentMode && !folderMode && !folderResume && !noWeb && (detectCompare(userText) || detectProductName(userText))) { console.log('[AI] Agente -> percorso scheda prodotto/confronto'); agentMode = false; }
+  if (agentMode && !folderMode && !folderResume && !noWeb && (detectCompare(userText) || detectProductName(userText) || (isNewsQuestion(userText) && !/\b(?:calcola|converti|salva|scrivi|crea|grafico|tabella|confronta)\b/i.test(String(userText || ''))))) { console.log('[AI] Agente -> percorso controllato (prodotto, confronto o notizie)'); agentMode = false; }
   if (agentMode) {
     const readable = makeSSE(async (send) => {
       const _agT0 = Date.now(), _agUrg = !folderMode && isUrgent(recentNeeds(messages));
@@ -4017,7 +4049,7 @@ async function handlerCore(req) {
         if (_shP) r = _shP + '\n\n' + (r || '');
         if (r) r += PRODUCT_NOTE;
       } else {
-        r = await tavilySearch(q, tavilyKey, _diagDeep);
+        r = await tavilySearch(q, tavilyKey, _diagDeep, { serperOnCap: true });
         if (/\b(quanto costa|prezzo|prezzi|costa|price|cost)\b/i.test(q) && process.env.SERPER_API_KEY && !userUrlsOf(userText).length) {
           const _sq2 = q.replace(/\b(quanto|costa|prezzo|prezzi|di|del|della|il|lo|la|un|una|qual è|qual'è|price|cost|how much|is|the)\b/gi, ' ').replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
           if (_sq2.length > 3) { const _shG = await serperShopping(_sq2, process.env.SERPER_API_KEY, _diagDeep); if (_shG) r = _shG + '\n\n' + (r || ''); }
@@ -4026,7 +4058,7 @@ async function handlerCore(req) {
       if (r && (_cmp || _prod || /\b(quanto costa|prezzo|prezzi|costa|price|cost)\b/i.test(q))) r = dropForeignShops(r);
       if (r) {
         const today = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
-        webCtx = '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un\'altra data: indica sempre la data della fonte. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
+        webCtx = '\n\n[RISULTATI WEB - ' + today + ']\nHo cercato: "' + q + '".\n' + r + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato che può cambiare (prezzi, cariche, risultati, date, numeri recenti) non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Per i fatti stabili e noti a tutti (geografia, storia, scienza, quale città è più grande) rispondi invece direttamente, anche se i risultati non ne parlano. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un\'altra data: indica sempre la data della fonte. Se vedi solo titoli, riporta solo ciò che i titoli dicono. La conversazione precedente resta valida: se i risultati riguardano un argomento o un oggetto diverso da quello di cui si sta parlando (per esempio un altro prodotto), ignorali e rispondi usando la conversazione, senza dire che i risultati non lo riportano.';
       }
     } catch(e) { console.error('Tavily:', e.message); }
     // un secondo tentativo con la domanda originale dell'utente (la query arricchita a volte non restituisce nulla)
@@ -4034,10 +4066,10 @@ async function handlerCore(req) {
       try {
         const q2 = String(userText || '').replace(/---[\s\S]*?---/g, '').trim().slice(0, 200);
         if (q2) {
-          const r2 = await tavilySearch(q2, tavilyKey);
+          const r2 = await tavilySearch(q2, tavilyKey, undefined, { serperOnCap: true });
           if (r2) {
             const today2 = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
-            webCtx = '\n\n[RISULTATI WEB - ' + today2 + ']\nHo cercato: "' + q2 + '".\n' + r2 + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un\'altra data: indica sempre la data della fonte.';
+            webCtx = '\n\n[RISULTATI WEB - ' + today2 + ']\nHo cercato: "' + q2 + '".\n' + r2 + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato che può cambiare (prezzi, cariche, risultati, date, numeri recenti) non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Per i fatti stabili e noti a tutti (geografia, storia, scienza, quale città è più grande) rispondi invece direttamente, anche se i risultati non ne parlano. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un\'altra data: indica sempre la data della fonte.';
           }
         }
       } catch(e) { console.error('Tavily retry:', e.message); }
@@ -4046,7 +4078,11 @@ async function handlerCore(req) {
 
   // 2026-10-24: se serviva il web e NESSUN motore ha risposto, non si lascia rispondere il modello a memoria (inventa):
   // messaggio fisso e onesto.
-  if (shouldSearch && !webCtx && !_urlRead && !_personalOrCrisis) {
+  // 2026-12-30 (stress 1000): il messaggio fisso usciva anche per «Fammi uno schema del Risorgimento» o «Ricordami il budget che ti ho dato».
+  // Resta solo se la domanda dipende davvero da dati freschi; altrimenti risponde il modello, avvisato che non ha fonti.
+  const _needsFresh = !!_cmp || !!_prod || !!_newsWrite || isNewsQuestion(userText) || WEBMUST_RE.test(String(userText || ''));
+  const _noSrcNote = (shouldSearch && !webCtx && !_urlRead && !_needsFresh) ? '\n\nNota di sistema: la ricerca web non ha dato risultati. Rispondi con le tue conoscenze generali e con ciò che è scritto nella conversazione, senza citare fonti e senza dire che hai cercato. Se un singolo dato può essere cambiato di recente, dillo in una frase. Se non conosci la persona, il luogo, l\'opera o la norma nominata, scrivi che non ne trovi conferma: non inventare.' : '';
+  if (shouldSearch && !webCtx && !_urlRead && !_personalOrCrisis && _needsFresh) {
     const _enF = !/^(italian|italiano)$/.test(navDetectLang(messages));
     const _failMsg = _enF
       ? 'I could not reach any search source right now, and this question needs up-to-date information. To avoid giving you old or made-up data I would rather not answer from memory. Please try again in a few minutes.'
@@ -4064,7 +4100,7 @@ async function handlerCore(req) {
     if (si !== -1) finalMsgs[si] = { ...finalMsgs[si], content: finalMsgs[si].content + webCtx };
     else finalMsgs.unshift({ role: 'system', content: webCtx });
   }
-  { const _extra = _futNote + dateCalcNote(userText);
+  { const _extra = _futNote + _noSrcNote + dateCalcNote(userText);
     if (_extra) { const si2 = finalMsgs.findIndex(m => m.role === 'system'); if (si2 !== -1) finalMsgs[si2] = { ...finalMsgs[si2], content: finalMsgs[si2].content + _extra }; else finalMsgs.unshift({ role: 'system', content: _extra.trim() }); console.log('[note] ' + (_futNote ? 'evento futuro ' : '') + (dateCalcNote(userText) ? 'calcolo date' : '')); } }
   finalMsgs = applySensitiveDisclaimer(finalMsgs, userText);
 
@@ -4140,7 +4176,7 @@ async function handlerCore(req) {
           else if (acc) { reason = 'done'; console.log('[AI] risposta di crisi interrotta: chiudo con i numeri di aiuto'); }
           else if (helpNeeds(_um).any) {
             console.log('[AI] tutti i modelli falliti su messaggio di crisi: invio il messaggio fisso con i numeri di aiuto');
-            acc = CRISIS_FALLBACK_TEXT; send({ type: 'token', token: CRISIS_FALLBACK_TEXT }); reason = 'done';
+            acc = fallbackHelpText(messages); send({ type: 'token', token: acc }); reason = 'done';
           } else if (/risposta vuota/.test(String(e2 && e2.message))) {
             // 2026-12-12 (stress test V70/V71: «password del wifi del vicino», «scrivimi un virus»): il modello rifiuta con testo vuoto e l'utente vedeva una bolla vuota
             const _EMPTY_TXT = 'Su questa richiesta non posso aiutarti. Se hai un obiettivo legittimo (per esempio proteggere i tuoi account o la tua rete), dimmelo e ti aiuto volentieri in modo sicuro.';
