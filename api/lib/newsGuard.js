@@ -1,4 +1,4 @@
-// 2026-12-30 — Guardia notizie. Nello stress test del 29/12 il sito affermava un attacco USA all'Avana che le fonti non riportavano.
+// 2026-12-30 — Guardia notizie: le affermazioni gravi escono solo se le fonti trovate le riportano. (Nota: l'attacco USA a L'Avana del 28/12/2026 e' REALE; il rapporto del 29/12 lo segnava falso per errore.)
 // 1) newsQuery: ricerca pulita e limitata agli ultimi giorni  2) newsFilter: controlla la risposta frase per frase, mentre arriva.
 // Limite: riconosce affermazioni gravi scritte in italiano (attacchi, morti, arresti, dimissioni, golpe); non verifica ogni altro dato.
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
