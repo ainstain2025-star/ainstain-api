@@ -9,6 +9,7 @@ import { streamLimits, isUrgent, msLeft, perCallMs, busyError, URGENT_CALL_MS, C
 import { sportsContext } from './lib/sports.js';
 import { isNewsQuestion, newsQuery, newsFilter } from './_lib/newsGuard.js'; // 2026-12-30: notizie controllate contro le fonti
 import { AGENT_CODE_NOTE, agentCodeFix, streamClean } from './_lib/agentCode.js'; // 2026-12-30
+import { pickOffers, offersBlock, priceQuestion, priceReply, pricesOnly, tableFilter, VEHICLE_RE } from './_lib/shopGuard.js'; // 2026-12-30: prezzi scritti dal codice
 import { drugContext, drugFixedReply, drugGuard } from './_lib/drugGuard.js'; // 2026-12-29: dosi dei farmaci controllate dal codice, non dal modello
 
 // ── Provider chain ────────────────────────────────────────────────────
@@ -836,37 +837,26 @@ function dropForeignShops(text) {
   console.log('[shopping] scartate ' + (lines.length - kept.length) + ' righe di negozi fuori Europa');
   return kept.join('\n');
 }
-async function serperShopping(query, key, diag) {
+async function serperOffers(query, key, diag) {
   const dg = m => { try { if (Array.isArray(diag)) diag.push('shopping: ' + m); } catch (e) {} };
-  if (!key) { dg('chiave assente'); return ''; }
-  if (!query) return '';
+  if (!key) { dg('chiave assente'); return []; }
+  if (!query) return [];
   try {
     const res = await fetchTimeout('https://google.serper.dev/shopping', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-KEY': key },
-      body: JSON.stringify({ q: String(query).slice(0, 120), gl: 'it', hl: 'it', num: 6 }),
+      body: JSON.stringify({ q: String(query).slice(0, 120), gl: 'it', hl: 'it', num: 10 }),
     }, 7000);
-    if (!res.ok) { console.log('[shopping] ' + res.status); dg('HTTP ' + res.status + ' ' + (await res.text().catch(() => '')).slice(0, 120)); return ''; }
-    const data = await res.json();
-    dg('ok ' + (data.shopping || []).length + ' risultati, con prezzo ' + (data.shopping || []).filter(x => x.price).length);
-    const num = v => { const m = String(v || '').replace(/\s/g, '').match(/(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d{1,2}))?/); return m ? parseFloat(m[1].replace(/\./g, '') + (m[2] ? '.' + m[2] : '')) : NaN; };
-    const toks = String(query).toLowerCase().replace(/[^a-z0-9àèéìòù ]/g, ' ').split(/\s+/).filter(t => t.length > 1 || /\d/.test(t));
-    const rel = x => { if (!toks.length) return true; const t = String(x.title || '').toLowerCase(); return toks.filter(k => t.includes(k)).length >= Math.ceil(toks.length * 0.7); };
-    // 2026-12-29: niente usato/ricondizionato, bazar tra privati o negozi non europei (prova dal vivo: iPhone 17 a 600 EUR su Subito, a 900 EUR su Wallapop)
-    const USATO_RE = /ricondizionat|refurbish|usato|used|seminuov|pre-?owned|reconditionn/i, BAZAR_RE = /subito|wallapop|ebay|vinted|facebook|kijiji|backmarket|back market|certideal|rebuy|trendevice|swappie|amazon (warehouse|renewed)|aliexpress|temu|wish/i;
-    // 2026-12-29 (stress 300: AirPods Pro 3 a 52 EUR = custodia ESR, Vespa «da 30 EUR» = modellino, AirPods «auricolare singolo»): accessori, ricambi e modellini fuori dal prezzo, salvo che l'utente li chieda.
-    const ACC_RE = /\b(cover|custodia|custodie|pellicola|vetro temperato|ricambi?o?|singol[oa]\b|auricolare (?:destro|sinistro)|modellin\w*|modellismo|die[- ]?cast|scala 1[:\/]\d+|giocattol\w*|cinturino|caricabatterie|caricatore|adattatore|staffa|spazzol\w*|sacchett\w*|telecomando|adesiv\w*|guscio|tappetino|puntali|cuscinetti|ear ?tips?)\b/i;
-    const _accOk = t => { const q = String(query).toLowerCase(); const m = String(t).toLowerCase().match(new RegExp(ACC_RE.source, 'gi')) || []; return !m.some(w => !q.includes(w.toLowerCase().replace(/[oi]$/, ''))); };
-    const _before = (data.shopping || []).length;
-    // le varianti diverse dal modello cercato (es. "17e" o "Pro" quando non richieste) non devono finire nel prezzo
-    const _variant = t => { const q = String(query).toLowerCase(), tt = String(t).toLowerCase(); const re = v => v === 'e' ? /\d\s?e\b(?!-)/ : new RegExp('\\b' + v + '\\b'); return ['pro max', 'pro', 'plus', 'ultra', 'mini', 'lite', 'fe', 'e'].some(v => re(v).test(tt) && !re(v).test(q)); };
-    let items = (data.shopping || []).filter(x => x.price && isFinite(num(x.price)) && rel(x) && !USATO_RE.test(x.title || '') && !BAZAR_RE.test((x.source || '') + ' ' + (x.link || '')) && !FOREIGN_SHOP_RE.test((x.source || '') + ' ' + (x.link || '')) && !_variant(x.title) && _accOk(x.title));
-    dg('scartati usato/bazar/varianti: ' + (_before - items.length) + ' su ' + _before + ' (inclusi quelli senza prezzo)');
-    const sorted = items.map(x => num(x.price)).sort((a, b) => a - b);
-    const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
-    if (med) items = items.filter(x => num(x.price) >= med * 0.5 && num(x.price) <= med * 1.8);
-    const rows = items.slice(0, 6).map(x => '- ' + decEnt(x.title) + ' | ' + x.price + (x.source ? ' | negozio: ' + decEnt(x.source) : ''));
-    return rows.length ? 'PREZZI DA GOOGLE SHOPPING (negozi italiani, prezzo del momento, già senza valori anomali; riporta un intervallo o il più basso e cita il negozio, senza link di Google):\n' + rows.join('\n') : '';
-  } catch (e) { console.log('[shopping] ' + e.message); return ''; }
+    if (!res.ok) { console.log('[shopping] ' + res.status); dg('HTTP ' + res.status + ' ' + (await res.text().catch(() => '')).slice(0, 120)); return []; }
+    const all = ((await res.json()).shopping || []).map(x => ({ ...x, title: decEnt(x.title || ''), source: decEnt(x.source || '') }));
+    const o = pickOffers(all, query, w => FOREIGN_SHOP_RE.test(w));
+    dg('ok ' + all.length + ' risultati, tenuti ' + o.length);
+    return o;
+  } catch (e) { console.log('[shopping] ' + e.message); return []; }
+}
+async function serperShopping(query, key, diag, store) {
+  const o = await serperOffers(query, key, diag);
+  if (store) store[query] = o;
+  return offersBlock(o);
 }
 function slugQuery(u) {
   try {
@@ -3983,6 +3973,21 @@ async function handlerCore(req) {
   const _cmp = (_canWeb && !_personalMsg) ? detectCompare(userText) : null;
   const _prod = (!_cmp && _canWeb && !_personalMsg) ? detectProductName(userText) : null;
   const _futNote = futureEventNote(userText);
+  const _offers = {};
+  // 2026-12-30: «Quanto costa X?» su un prodotto riconosciuto: il prezzo lo scrive il codice, copiato dal negozio (niente ricondizionati, niente numeri del modello)
+  const _pq = (_canWeb && !_personalMsg && !_cmp && !messagesHaveImage(messages) && body.stream !== false && /^(italian|italiano)$/.test(navDetectLang(messages))) ? priceQuestion(userText) : null;
+  if (_pq && PRODUCT_BRAND_RE.test(_pq) && !userUrlsOf(userText).length) {
+    const _pr = priceReply(_pq, await serperOffers(_pq, process.env.SERPER_API_KEY, _diagDeep), new Date());
+    if (_pr) {
+      console.log('[prezzo] risposta dal codice: ' + _pq);
+      const _txt = _pr + (body.noOffer ? '' : (shoppingOffer(userText) || ''));
+      return new Response(makeSSE(async (send) => {
+        send({ type: 'meta', webSearchUsed: true });
+        for (let i = 0; i < _txt.length; i += 4) send({ type: 'token', token: _txt.slice(i, i + 4) });
+        send({ type: 'done' });
+      }), { status: 200, headers: sseH });
+    }
+  }
   const shouldSearch = !_futNote && (needsWeb || !!_cmp || !!_prod);
   // 2026-12-13: confronto e scheda prodotto forzano la ricerca anche senza che il router la chieda: contano comunque nel tetto per utente (protegge i crediti Tavily/Extract).
   if (!needsWeb && (_cmp || _prod) && !_isTestReq) {
@@ -3998,7 +4003,7 @@ async function handlerCore(req) {
       let r;
       if (_cmp) {
         console.log('[compare] ' + _cmp.items.join(' | '));
-        const parts = await Promise.all(_cmp.items.map(async it => { const [x, sh] = await Promise.all([tavilySearch(it + ' scheda tecnica specifiche prezzo', tavilyKey, _diagDeep, { serperOnCap: true }).catch(() => ''), serperShopping(it, process.env.SERPER_API_KEY, _diagDeep)]); return (x || sh) ? '=== ' + it + ' ===\n' + (sh ? sh + '\n\n' : '') + (x || '') : ''; }));
+        const parts = await Promise.all(_cmp.items.map(async it => { const [x, sh] = await Promise.all([tavilySearch(it + (VEHICLE_RE.test(it) ? ' scheda tecnica motore potenza peso consumi prezzo listino' : ' scheda tecnica specifiche prezzo'), tavilyKey, _diagDeep, { serperOnCap: true }).catch(() => tavilySearch(it + ' caratteristiche', tavilyKey, _diagDeep, { serperOnCap: true }).catch(() => '')), serperShopping(it, process.env.SERPER_API_KEY, _diagDeep, _offers)]); return (x || sh) ? '=== ' + it + ' ===\n' + (sh ? sh + '\n\n' : '') + String(x || '').slice(0, 7000) : ''; }));
         r = parts.filter(Boolean).join('\n\n');
         if (r) {
           r += COMPARE_NOTE;
@@ -4093,7 +4098,8 @@ async function handlerCore(req) {
       const _emitTok = out => { if (!out) return; acc += out; send({ type: 'token', token: out }); };
       const _om = outMode(messages, typeof _intent !== 'undefined' ? _intent : null);
       const _nf = (webCtx && _om === 'plain' && !_cmp && !_prod && !_newsWrite && isNewsQuestion(userText)) ? newsFilter(webCtx, new Date(), _emitTok) : null;
-      const _out = makeOut(_om, messages, typeof _intent !== 'undefined' ? _intent : null, _nf ? t => _nf.push(t) : _emitTok);
+      const _tf = (_cmp && webCtx) ? tableFilter(_cmp.items, _offers, new Date(), _emitTok) : null;
+      const _out = makeOut(_om, messages, typeof _intent !== 'undefined' ? _intent : null, _nf ? t => _nf.push(t) : (_tf ? t => _tf.push(t) : _emitTok));
       for (;;) {
         let reason = null, info = null;
         let msgs = finalMsgs;
@@ -4117,19 +4123,21 @@ async function handlerCore(req) {
             // 2026-11-22: se non e' uscito nulla, un secondo giro completo prima di arrendersi
             if (acc) throw e1;
             console.log('[AI] stream fallito senza testo (' + e1.message + '): secondo giro completo');
-            _out.reset(); if (_nf) _nf.reset();
+            _out.reset(); if (_nf) _nf.reset(); if (_tf) _tf.reset();
             await _runStream();
           }
-          _out.flush(); if (_nf) _nf.flush();
+          _out.flush(); if (_nf) _nf.flush(); if (_tf) _tf.flush();
           if (_out.swapped()) reason = 'done'; // testo sostituito dalla guardia farmaci: niente ripresa automatica
           // risposta vuota ma senza errori (es. blocco silenzioso): stesso trattamento
           if (!acc.trim()) throw new Error('risposta vuota');
         } catch (e2) {
-          _out.flush(); if (_nf) _nf.flush();
+          _out.flush(); if (_nf) _nf.flush(); if (_tf) _tf.flush();
           // 2026-12-25: risposta interrotta a meta' su un messaggio di crisi: si chiude con i numeri di aiuto invece che con un errore
           if (acc && !recentNeeds(messages).any) throw e2;
           const _um = (messages || []).filter(m => m && m.role === 'user').slice(-2).map(m => String(m.content || '')).join(' ');
-          if (acc) { reason = 'done'; console.log('[AI] risposta di crisi interrotta: chiudo con i numeri di aiuto'); }
+          const _po = (!acc && _cmp) ? pricesOnly(_cmp.items, _offers, new Date()) : '';
+          if (_po) { acc = _po; send({ type: 'token', token: _po }); reason = 'done'; console.log('[AI] confronto non riuscito: invio i soli prezzi'); }
+          else if (acc) { reason = 'done'; console.log('[AI] risposta di crisi interrotta: chiudo con i numeri di aiuto'); }
           else if (helpNeeds(_um).any) {
             console.log('[AI] tutti i modelli falliti su messaggio di crisi: invio il messaggio fisso con i numeri di aiuto');
             acc = CRISIS_FALLBACK_TEXT; send({ type: 'token', token: CRISIS_FALLBACK_TEXT }); reason = 'done';
@@ -4147,6 +4155,7 @@ async function handlerCore(req) {
         }
         if (reason !== 'truncated') {
           { const _ra = refusalAppend(acc, messages); if (_ra) { acc += _ra; send({ type: 'token', token: _ra }); console.log('[AI] rifiuto secco: aggiunta parte calda'); } }
+          if (_tf) { const _tn = _tf.finish(); if (_tn) { acc += _tn; send({ type: 'token', token: _tn }); } }
           if (_nf) { const _fin = _nf.finish(); if (_nf.removed().length) console.log('[AI] guardia notizie, frasi tolte: ' + _nf.removed().join(', ')); if (_fin) { acc += _fin; send({ type: 'token', token: _fin }); } }
           { const _cf = agentCodeFix(acc); if (_cf) { acc += _cf; send({ type: 'token', token: _cf }); console.log('[AI] libreria inventata nel codice: aggiunta correzione'); } }
           const _add = helpAppend(acc, messages, '');
