@@ -24,14 +24,18 @@ export function pickOffers(list, query, isForeign) {
     return !VARIANTS.some(v => vre(v).test(t) !== vre(v).test(q)); // «S25» per «S25 FE» e viceversa: prodotti diversi
   });
   const plain = a.filter(x => !BUNDLE_RE.test(x.title) || BUNDLE_RE.test(q)); if (plain.length) a = plain;
-  const s = a.map(x => x.n).sort((x, y) => x - y), med = s.length ? s[Math.floor(s.length / 2)] : 0;
-  a = a.filter(x => x.n >= med * 0.55 && x.n <= med * 1.7).sort((x, y) => x.n - y.n);
+  // 2026-12-30 (prova dal vivo: PS5 Slim «da 993 EUR» con offerte a 499): la mediana buttava i prezzi giusti se la maggioranza era cara.
+  // Si parte dal prezzo piu' basso; si scarta solo se e' isolato (nessun'altra offerta entro +35%) e ce ne sono altre piu' alte vicine tra loro.
+  a.sort((x, y) => x.n - y.n);
+  const near = i => a.filter(x => x.n >= a[i].n && x.n <= a[i].n * 1.35).length;
+  while (a.length >= 3 && near(0) < 2 && !KNOWN_RE.test(a[0].shop) && a.some((x, i) => i && near(i) >= 2)) a.shift();
+  if (a.length) a = a.filter(x => x.n <= a[0].n * 1.7);
   const seen = new Set(); a = a.filter(x => { const k = x.shop.toLowerCase(); return !seen.has(k) && seen.add(k); });
-  a.forEach(x => { x.known = KNOWN_RE.test(x.shop); });
+  a.forEach(x => { x.known = KNOWN_RE.test(x.shop) && !/marketplace|seller|venditore/i.test(x.shop); }); // un venditore esterno su MediaWorld o Amazon non e' il negozio
   return a.slice(0, 8);
 }
 // il prezzo da citare: il piu' basso in un negozio conosciuto, altrimenti il piu' basso
-export const bestOffer = o => (o || []).find(x => x.known) || (o || [])[0] || null;
+export const bestOffer = o => { const l = (o || [])[0]; return l ? (o.find(x => x.known && x.n <= l.n * 1.3) || l) : null; };
 export const offersBlock = o => (o || []).length ? 'PREZZI DA GOOGLE SHOPPING (negozi italiani, prodotto nuovo, prezzo del momento; cita il negozio, senza link di Google):\n' + o.slice(0, 6).map(x => '- ' + x.title + ' | ' + euro(x.n) + ' | negozio: ' + x.shop).join('\n') : '';
 const today = now => now.toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'long', year: 'numeric' });
 
