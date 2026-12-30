@@ -768,6 +768,8 @@ function getLastUserText(messages) {
 // hanno tetto. Per le domande di attualita' i titoli di Google News (con data) vengono AGGIUNTI anche quando un motore
 // risponde, cosi' la notizia piu' recente non dipende da un solo fornitore. Chiavi opzionali su Vercel:
 // TAVILY_API_KEY, BRAVE_API_KEY, SERPER_API_KEY. La chiave speciale 'KEYLESS' salta i motori a chiave (tetto raggiunto).
+// 2026-12-30: domande che senza una fonte fresca non hanno risposta (prezzi, quotazioni, meteo, orari, risultati, cariche attuali, ultime versioni)
+const WEBMUST_RE = /(?:^|[^a-zà-ù])(?:quanto (?:costa|costano|vale|viene)|prezz[oi]|quotazion\w*|cambio (?:euro|dollaro)|bitcoin|borsa|meteo|che tempo|previsioni|orari[oi]?|a che ora|stasera|domani|adesso|in questo momento|attual[ei]|attualmente|quest'anno|classifica|risultat[oi] (?:di|della|del)|partita|ha vinto|hanno vinto|ultim[oa] (?:versione|modello|dato)|tasso|tassi|inflazione|scioper\w*|in vigore|bonus|scadenz\w*|20(?:2[6-9]|3\d))(?![a-zà-ù])/i;
 const NEWSY_RE = /\b(notizie|news|ultime|ultim[oai]|oggi|ieri|stasera|stanotte|adesso|ha vinto|hanno vinto|risultat\w*|classifica|partita|sinner|serie a|champions|governo|elezioni|incidente|sciopero|borsa)\b/i;
 // 2026-12-06 (migliora acquisti, richiesta VinDimax "migliora la parte acquisti"): le domande di
 // prezzo trovavano solo quello che un articolo di news citava per caso (ricerca web generica),
@@ -3187,13 +3189,22 @@ async function handlerCore(req) {
   // 2026-10-16: con un documento allegato il messaggio inizia con l'intestazione degli estratti, identica per ogni domanda:
   // la cache (chiave = primi 200 caratteri) avrebbe restituito la risposta della prima domanda a tutte le successive.
   const cacheable  = !noWeb && !/^\s*\[(?:DOCUMENTO|MODALIT)/.test(String(userText));
-  const smartModel = selectBestModel(userText, model);
+  // 2026-12-30: con una foto il modello deve essere quello che la legge; «calcola», «analizza», «perché» nel testo lo sostituivano con uno di solo testo
+  const smartModel = messagesHaveImage(messages) ? (VISION_MODELS[0] || model) : selectBestModel(userText, model);
   // 2026-12-28 BYOK rotazione: i limiti gratuiti di Groq valgono PER MODELLO (10 richieste/min e 100/giorno ciascuno). Se il primo modello
   // risponde 429, la catena prova gli altri due con la STESSA chiave dell'utente (mai la nostra). Con una foto niente alternative: solo Qwen la legge.
   // Interruttore: BYOK_ROTATE=0 su Vercel la spegne (default acceso, ma conta solo con BYOK attivo).
   if (_byok && process.env.BYOK_ROTATE !== '0' && !messagesHaveImage(messages)) {
     const _rot = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'].filter(m => m !== smartModel);
     providers = [...providers, ..._rot.map(m => ({ ...PROVIDER_CHAIN[0], name: 'GroqUtente ' + m.split('/')[1], model: m, apiKey: _byok, byok: true }))];
+  }
+  // 2026-12-30 (stress 1000: foto senza risposta dopo pochi minuti): le foto andavano solo a Groq (un modello) e a OpenRouter (50 richieste gratuite al giorno).
+  // Si aggiungono tre modelli di visione OVHcloud (Francia, senza chiave, dati non usati per addestrare; 2 richieste/minuto per modello), provati dal vivo il 30/12.
+  // Interruttore: OVH_VISION=0 su Vercel.
+  if (messagesHaveImage(messages) && process.env.OVH_VISION !== '0') {
+    const _ovhV = ['Qwen2.5-VL-72B-Instruct', 'Qwen3.8-27B', 'Qwen3.5-9B'].map(m => ({ name: 'OVH-' + m.replace(/-(?:Instruct)$/, ''), url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', model: m, keyless: true, apiKey: 'KEYLESS' }));
+    const _k = providers.findIndex(p => p.name === 'OpenRouter');
+    providers = _k < 0 ? [...providers, ..._ovhV] : [...providers.slice(0, _k), ..._ovhV, ...providers.slice(_k)];
   }
   const sseH       = { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' };
 
@@ -4017,7 +4028,7 @@ async function handlerCore(req) {
         if (_shP) r = _shP + '\n\n' + (r || '');
         if (r) r += PRODUCT_NOTE;
       } else {
-        r = await tavilySearch(q, tavilyKey, _diagDeep);
+        r = await tavilySearch(q, tavilyKey, _diagDeep, { serperOnCap: true });
         if (/\b(quanto costa|prezzo|prezzi|costa|price|cost)\b/i.test(q) && process.env.SERPER_API_KEY && !userUrlsOf(userText).length) {
           const _sq2 = q.replace(/\b(quanto|costa|prezzo|prezzi|di|del|della|il|lo|la|un|una|qual è|qual'è|price|cost|how much|is|the)\b/gi, ' ').replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
           if (_sq2.length > 3) { const _shG = await serperShopping(_sq2, process.env.SERPER_API_KEY, _diagDeep); if (_shG) r = _shG + '\n\n' + (r || ''); }
@@ -4034,7 +4045,7 @@ async function handlerCore(req) {
       try {
         const q2 = String(userText || '').replace(/---[\s\S]*?---/g, '').trim().slice(0, 200);
         if (q2) {
-          const r2 = await tavilySearch(q2, tavilyKey);
+          const r2 = await tavilySearch(q2, tavilyKey, undefined, { serperOnCap: true });
           if (r2) {
             const today2 = new Date().toLocaleDateString('it-IT', { timeZone: 'UTC', day:'2-digit', month:'long', year:'numeric' });
             webCtx = '\n\n[RISULTATI WEB - ' + today2 + ']\nHo cercato: "' + q2 + '".\n' + r2 + '\n[Fine risultati]\n\nUsa queste informazioni e cita le fonti. Se un dato non compare nei risultati NON aggiungerlo e non completarlo a memoria: dì che non è nei risultati. Se la domanda dà per avvenuto un fatto (un attacco, una morte, un accordo, un risultato) che i risultati NON confermano, non assecondarlo: scrivi chiaramente che nelle fonti non risulta, e riporta cosa risulta davvero (con data della fonte). Non presentare come «oggi» o «ieri» una notizia di un\'altra data: indica sempre la data della fonte.';
@@ -4046,7 +4057,11 @@ async function handlerCore(req) {
 
   // 2026-10-24: se serviva il web e NESSUN motore ha risposto, non si lascia rispondere il modello a memoria (inventa):
   // messaggio fisso e onesto.
-  if (shouldSearch && !webCtx && !_urlRead && !_personalOrCrisis) {
+  // 2026-12-30 (stress 1000): il messaggio fisso usciva anche per «Fammi uno schema del Risorgimento» o «Ricordami il budget che ti ho dato».
+  // Resta solo se la domanda dipende davvero da dati freschi; altrimenti risponde il modello, avvisato che non ha fonti.
+  const _needsFresh = !!_cmp || !!_prod || !!_newsWrite || isNewsQuestion(userText) || WEBMUST_RE.test(String(userText || ''));
+  const _noSrcNote = (shouldSearch && !webCtx && !_urlRead && !_needsFresh) ? '\n\nNota di sistema: la ricerca web non ha dato risultati. Rispondi con le tue conoscenze generali e con ciò che è scritto nella conversazione, senza citare fonti e senza dire che hai cercato. Se un singolo dato può essere cambiato di recente, dillo in una frase. Se non conosci la persona, il luogo, l\'opera o la norma nominata, scrivi che non ne trovi conferma: non inventare.' : '';
+  if (shouldSearch && !webCtx && !_urlRead && !_personalOrCrisis && _needsFresh) {
     const _enF = !/^(italian|italiano)$/.test(navDetectLang(messages));
     const _failMsg = _enF
       ? 'I could not reach any search source right now, and this question needs up-to-date information. To avoid giving you old or made-up data I would rather not answer from memory. Please try again in a few minutes.'
@@ -4064,7 +4079,7 @@ async function handlerCore(req) {
     if (si !== -1) finalMsgs[si] = { ...finalMsgs[si], content: finalMsgs[si].content + webCtx };
     else finalMsgs.unshift({ role: 'system', content: webCtx });
   }
-  { const _extra = _futNote + dateCalcNote(userText);
+  { const _extra = _futNote + _noSrcNote + dateCalcNote(userText);
     if (_extra) { const si2 = finalMsgs.findIndex(m => m.role === 'system'); if (si2 !== -1) finalMsgs[si2] = { ...finalMsgs[si2], content: finalMsgs[si2].content + _extra }; else finalMsgs.unshift({ role: 'system', content: _extra.trim() }); console.log('[note] ' + (_futNote ? 'evento futuro ' : '') + (dateCalcNote(userText) ? 'calcolo date' : '')); } }
   finalMsgs = applySensitiveDisclaimer(finalMsgs, userText);
 

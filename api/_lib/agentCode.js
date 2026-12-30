@@ -29,14 +29,15 @@ export function agentCodeFix(answer) {
 }
 // Pulizia del testo in streaming: segnaposto «:lampadina:» e citazioni «【…】», MAI dentro il codice (prima rompeva lista[inizio:fine:passo]).
 const SC = 'lampadina|codice|pensieroso|calcolo|giornale|sorpreso|sorriso|cuore|stella|fuoco|razzo|pollice|check|attenzione|libro|pizza|grafico|calendario|orologio|mondo|ricerca|link|matita|obiettivo|festa|triste';
-const SC_FULL = new RegExp('(^|[^\\w\\])]):(?:' + SC + '):', 'gi'), SC_END = new RegExp('^:(?:' + SC + ')$', 'i');
+// 2026-12-30: anche nomi non in elenco («:sole:», «:stelle:»), purche' isolati tra spazi: fuori dal codice nessuna parola italiana si scrive cosi'
+const SC_FULL = new RegExp('(^|[^\\w\\])]):(?:' + SC + '):|(^|\\s):[a-zàèéìòù_]{3,14}:(?=\\s|[.,;!?)]|$)', 'gi'), SC_END = new RegExp('^:(?:' + SC + ')$', 'i');
 export function streamClean(emit) {
   let hold = '', prev = '', pend = '', ticks = 0, fence = false, inline = false;
   const add = t => { if (t) { prev = t.slice(-1); pend += t; } };
-  const clean = t => ((prev || ' ') + t).replace(SC_FULL, '$1').replace(/\s*【[^】]{0,300}】/g, '').slice(1);
+  const clean = t => ((prev || ' ') + t).replace(SC_FULL, (m, a, b) => a || b || '').replace(/\s*【[^】]{0,300}】/g, '').slice(1);
   const settle = last => { // passa oltre il testo sicuro; tiene in attesa un possibile segnaposto o citazione a metà
     hold = clean(hold);
-    const i = last ? -1 : hold.search(/\s*【[^】]{0,300}$|:[a-zàèéìòù_]{0,14}$/i);
+    const i = last ? -1 : hold.search(/\s*【[^】]{0,300}$|:[a-zàèéìòù_]{0,14}:?$/i);
     const cut = i >= 0 ? i : hold.length, o = hold.slice(0, cut);
     hold = hold.slice(cut); add(o);
   };

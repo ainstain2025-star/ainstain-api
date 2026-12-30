@@ -5,6 +5,7 @@ for (const k of [1, 2, 3, 5, 9, 500]) {
   const code = 'Ecco:\n```python\nx = lista[inizio:fine:passo]\ny = a[b:codice:c]\n```\nFine: vedi https://a.it alle 10:30.';
   eq('codice intatto ' + k, run(code, k), code);
   eq('dopo codice ' + k, run('```js\na\n```\n:lampadina: ok', k), '```js\na\n```\n ok');
+  eq('sole ' + k, run('Notizia. :sole:   \nOre 10:30:00 ok, a:b:c resta', k).replace(/ +/g, ' '), 'Notizia. \nOre 10:30:00 ok, a:b:c resta');
   eq('inline ' + k, run('usa `s[a:codice:2]` qui', k), 'usa `s[a:codice:2]` qui');
   eq('segnaposto ' + k, run(':lampadina: Ciao :codice: ok :lampadina', k).replace(/ +/g, ' ').trim(), 'Ciao ok');
   eq('citazione ' + k, run('Attacco confermato【Sky TG24】. Poi.', k), 'Attacco confermato. Poi.');
