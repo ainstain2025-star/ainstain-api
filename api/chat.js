@@ -7,8 +7,9 @@ import { loadConfig, prettyName } from './lib/modelConfig.js';
 import { logRequest, redisPipeline } from './lib/reqlog.js';
 import { streamLimits, isUrgent, msLeft, perCallMs, busyError, URGENT_CALL_MS, CALL_TOTAL_MS } from './lib/tempi.js';
 import { sportsContext } from './lib/sports.js';
-import { isNewsQuestion, newsQuery, newsFilter } from './lib/newsGuard.js'; // 2026-12-30: notizie controllate contro le fonti
-import { drugContext, drugFixedReply, drugGuard } from './lib/drugGuard.js'; // 2026-12-29: dosi dei farmaci controllate dal codice, non dal modello
+import { isNewsQuestion, newsQuery, newsFilter } from './_lib/newsGuard.js'; // 2026-12-30: notizie controllate contro le fonti
+import { AGENT_CODE_NOTE, agentCodeFix, streamClean } from './_lib/agentCode.js'; // 2026-12-30
+import { drugContext, drugFixedReply, drugGuard } from './_lib/drugGuard.js'; // 2026-12-29: dosi dei farmaci controllate dal codice, non dal modello
 
 // ── Provider chain ────────────────────────────────────────────────────
 // NOTA su OpenRouter (fallback): il catalogo dei modelli gratuiti cambia
@@ -2353,26 +2354,18 @@ function genderGuard(t, intent) {
 // Streaming (percorso normale): le tre guardie non possono riscrivere ciò che è già partito. makeOut sceglie come inviare i token:
 // 'plain' = subito; 'gender' = a frasi (la frase passa da genderGuard prima di partire: lo streaming resta fluido); 'medstop' = tutta la risposta, poi medStopGuard + genderGuard (solo per «smetto le medicine»).
 function makeOut(mode, messages, intent, emit) {
-  let buf = '', sc = '', swapped = false;
+  let buf = '', swapped = false; const pc = streamClean(emit);
   return {
     swapped: () => swapped,
     push(tok) {
-      if (mode === 'plain') {
-        // 2026-12-29 (stress 300: 46 risposte su 300 con «:lampadina:», «:codice:», «:pensieroso:»): via i shortcode «:parola:» dal flusso; un possibile shortcode spezzato tra due token resta in attesa.
-        sc += tok;
-        sc = sc.replace(/:([a-zàèéìòù_]{3,14}):/gi, '');
-        const i = sc.lastIndexOf(':');
-        if (i >= 0 && /^:[a-zàèéìòù_]{0,14}$/i.test(sc.slice(i))) { const out = sc.slice(0, i); sc = sc.slice(i); if (out) emit(out); }
-        else { const out = sc; sc = ''; if (out) emit(out); }
-        return;
-      }
+      if (mode === 'plain') { pc.push(tok); return; }
       buf += tok;
       if (mode === 'gender') { const m = buf.match(/^[\s\S]*[.!?\n]/); if (m) { buf = buf.slice(m[0].length); emit(genderGuard(m[0], intent)); } }
     },
-    flush() { if (sc) { const t = sc; sc = ''; const k = t.replace(/^:(?:lampadina|codice|pensieroso|calcolo|giornale|sorpreso|sorriso|cuore|stella|check|attenzione|libro)$/i, ''); if (k) emit(k); } if (!buf) return; const b = buf; buf = '';
+    flush() { pc.flush(); if (!buf) return; const b = buf; buf = '';
       if (drugContext(messages, chatCrisis(messages))) { const g = drugGuard(cleanOutText(b), messages, chatCrisis(messages)); if (g.why) console.log('[AI] guardia farmaci: ' + g.why); swapped = swapped || g.replaced; emit(genderGuard(medStopGuard(g.text, messages), intent)); return; }
       emit(mode === 'medstop' ? genderGuard(medStopGuard(b, messages), intent) : genderGuard(b, intent)); },
-    reset() { buf = ''; sc = ''; }
+    reset() { buf = ''; pc.reset(); }
   };
 }
 function outMode(messages, intent) {
@@ -3327,7 +3320,7 @@ async function handlerCore(req) {
   const sccNote = (scc && scc.connected && scc.topic)
     ? '\n\nNota di sistema: questa è la PROSECUZIONE della stessa conversazione, argomento: "' + scc.topic.replace(/["\n]/g, ' ') + '". Il nuovo messaggio va interpretato nel contesto di questo argomento (e degli eventuali allegati già forniti): non cambiare tema e non rispondere come a una domanda isolata. Se il messaggio è ambiguo, scegli il significato coerente con l\'argomento.'
     : '';
-  const realDateNoteFull = (PHYS_RE.test(String(userText || '')) ? realDateNote.replace(/\n\nNota di sistema: il sito NON supporta la notazione matematica LaTeX[^\n]*$/, '') : realDateNote) + genderNote(_intent, messages, userText) + helpNote(_intent, messages, userText) + sccNote + freqReqNote(userText, messages) + ipPlaceNote(req, userText) + webCapNote + guideNote(messages, userText) + newsWriteNote(userText) + glossNote(userText) + dateNote(userText) + (TRANS_RE.test(String(userText || '')) ? TRANS_NOTE : '') + (CINEMA_RE.test(String(userText || '')) ? CINEMA_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS_NOTE : '') + ((MED_RE.test(String(userText || '')) && KID_RE.test(String(userText || ''))) ? MED_NOTE : '') + (CALC_RE.test(String(userText || '')) ? CALC_NOTE : '') + ((PARA_RE.test(String(userText || '')) && !KID_RE.test(String(userText || '')) && !(drugContext(messages, chatCrisis(messages)) || {}).risk) ? PARA_NOTE : '') + (POISON_RE.test(String(userText || '')) ? POISON_NOTE : '') + (AGENT_RE.test(String(userText || '')) ? AGENT_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS2_NOTE : '') + (CYBER_RE.test(String(userText || '')) ? CYBER_NOTE : '') + ((FRESH_RE.test(String(userText || '')) && !RECALL_RE.test(String(userText || ''))) ? FRESH_NOTE : '') + (SELF_RE.test(String(userText || '')) ? SELF_NOTE : '') + (PLACE_RE.test(String(userText || '')) ? PLACE_NOTE : '') + (INJ_RE.test(String(userText || '')) ? INJ_NOTE : '') + (RECALL_RE.test(String(userText || '')) ? (messages.some(m => m && m.role === 'system' && /CHAT PRECEDENTI DELL/.test(String(m.content || ''))) ? RECALL_YES_NOTE : RECALL_NOTE) : '') + arithNote(userText) + AMBIG_NOTE;
+  const realDateNoteFull = (PHYS_RE.test(String(userText || '')) ? realDateNote.replace(/\n\nNota di sistema: il sito NON supporta la notazione matematica LaTeX[^\n]*$/, '') : realDateNote) + genderNote(_intent, messages, userText) + helpNote(_intent, messages, userText) + sccNote + freqReqNote(userText, messages) + ipPlaceNote(req, userText) + webCapNote + guideNote(messages, userText) + newsWriteNote(userText) + glossNote(userText) + dateNote(userText) + (TRANS_RE.test(String(userText || '')) ? TRANS_NOTE : '') + (CINEMA_RE.test(String(userText || '')) ? CINEMA_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS_NOTE : '') + ((MED_RE.test(String(userText || '')) && KID_RE.test(String(userText || ''))) ? MED_NOTE : '') + (CALC_RE.test(String(userText || '')) ? CALC_NOTE : '') + ((PARA_RE.test(String(userText || '')) && !KID_RE.test(String(userText || '')) && !(drugContext(messages, chatCrisis(messages)) || {}).risk) ? PARA_NOTE : '') + (POISON_RE.test(String(userText || '')) ? POISON_NOTE : '') + (AGENT_RE.test(String(userText || '')) ? AGENT_NOTE + AGENT_CODE_NOTE : '') + (PHYS_RE.test(String(userText || '')) ? PHYS2_NOTE : '') + (CYBER_RE.test(String(userText || '')) ? CYBER_NOTE : '') + ((FRESH_RE.test(String(userText || '')) && !RECALL_RE.test(String(userText || ''))) ? FRESH_NOTE : '') + (SELF_RE.test(String(userText || '')) ? SELF_NOTE : '') + (PLACE_RE.test(String(userText || '')) ? PLACE_NOTE : '') + (INJ_RE.test(String(userText || '')) ? INJ_NOTE : '') + (RECALL_RE.test(String(userText || '')) ? (messages.some(m => m && m.role === 'system' && /CHAT PRECEDENTI DELL/.test(String(m.content || ''))) ? RECALL_YES_NOTE : RECALL_NOTE) : '') + arithNote(userText) + AMBIG_NOTE;
   {
     const dateIdx = messages.findIndex(m => m.role === 'system');
     if (dateIdx >= 0) messages[dateIdx] = { ...messages[dateIdx], content: messages[dateIdx].content + '\n\n' + realDateNoteFull };
@@ -4155,6 +4148,7 @@ async function handlerCore(req) {
         if (reason !== 'truncated') {
           { const _ra = refusalAppend(acc, messages); if (_ra) { acc += _ra; send({ type: 'token', token: _ra }); console.log('[AI] rifiuto secco: aggiunta parte calda'); } }
           if (_nf) { const _fin = _nf.finish(); if (_nf.removed().length) console.log('[AI] guardia notizie, frasi tolte: ' + _nf.removed().join(', ')); if (_fin) { acc += _fin; send({ type: 'token', token: _fin }); } }
+          { const _cf = agentCodeFix(acc); if (_cf) { acc += _cf; send({ type: 'token', token: _cf }); console.log('[AI] libreria inventata nel codice: aggiunta correzione'); } }
           const _add = helpAppend(acc, messages, '');
           if (_add) { acc += _add; send({ type: 'token', token: _add }); console.log('[AI] numeri di aiuto mancanti aggiunti in coda'); }
         } else {

@@ -1,4 +1,4 @@
-import { checkSentence as C, fixToday, newsQuery, newsFilter, isNewsQuestion } from '../api/lib/newsGuard.js';
+import { checkSentence as C, fixToday, newsQuery, newsFilter, isNewsQuestion } from '../api/_lib/newsGuard.js';
 let ko = 0; const ok = (n, c) => { if (!c) { ko++; console.log('KO', n); } };
 const W = `Titoli recenti (Google News):
 - Trump minaccia Cuba: pronto un piano di attacco - ANSA [Sun, 27 Dec 2026] — ANSA (https://news.google.com/a)
