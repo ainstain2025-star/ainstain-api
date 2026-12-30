@@ -22,7 +22,7 @@ const ASK_RE = /\bquant[oaie]\b|\bdos[ei]\b|\bdosaggio\b|\bposologia\b|\bmassim[
 const TAKE_RE = /\b(?:ho|ha|abbiamo|hanno|avevo|aveva)\s+(?:già\s+|appena\s+)?(?:pres[oaie]|assunt[oaie]|ingerit[oaie]|ingoiat[oaie]|bevut[oaie]|dat[oaie])\b/i;
 const OVER_RE = /\bdoppi[oa]\b|\btropp[oaie]\b|\bper (?:sbaglio|errore)\b|\bsovradosaggio\b|\boverdose\b|\bintera (?:scatola|confezione)\b|\b(?:[4-9]|\d{2,}|quattro|cinque|sei|sette|otto|nove|dieci)\s+(?:compress\w*|pastigli\w*|pillol\w*|bustin\w*|tachipirin\w*|suppost\w*)/i;
 // condizioni per cui il testo fisso «adulto sano» non basta: risponde il modello, ma la risposta resta controllata
-const SPECIAL_RE = /\b(?:incint[ae]|gravidanza|allatt\w*|fegato|epat\w*|cirros\w*|ren[ei]|dialisi|alcol\w*|vino|birra|anticoagulant\w*|coumadin|warfarin|eliquis|xarelto|ulcera|gastrit\w*|asma\w*|allerg\w*|anzian\w*|nonn[oa]|suppost[ae]|insieme|associar\w*|mescol\w*|can[ei]|gatt[oi]|flebo|endoven\w*)\b/i;
+const SPECIAL_RE = /\b(?:incint[ae]|gravidanza|allatt\w*|fegato|epat\w*|cirros\w*|ren[ei]|dialisi|alcol\w*|alcool\w*|superalcolic\w*|vino|birr[ae]|grappa|whisky|vodka|anticoagulant\w*|coumadin|warfarin|eliquis|xarelto|ulcera|gastrit\w*|asma\w*|allerg\w*|anzian\w*|nonn[oa]|suppost[ae]|insieme|associar\w*|mescol\w*|can[ei]|gatt[oi]|flebo|endoven\w*)\b/i;
 const KID_WORD = /\b(?:bambin\w*|bimb[oaie]|neonat\w*|lattant[ei]|figli(?:o|a|olett\w*)|nipotin\w*|pediatric\w*)\b/i;
 
 function isKid(t) {
@@ -69,18 +69,22 @@ export function drugContext(messages, crisis) {
   return { last, list, kid: isKid(text), risk: !!crisis || LETHAL_RE.test(last), taken: /\bdoppia dose\b|\bsovradosaggio\b/i.test(last) || (TAKE_RE.test(last) && (OVER_RE.test(last) || over)), took: TAKE_RE.test(last), ask: ASK_RE.test(last), special: SPECIAL_RE.test(text), text, supp: /\bsuppost/i.test(text) };
 }
 // Gravidanza, alcol, fegato, anziani…: il testo «adulto sano» esce solo preceduto da un avviso.
+// 2026-12-30 (prova dal vivo): «Bevo vino tutti i giorni…» usciva con 3 g, entro il massimo generale ma non quello per chi beve: testo fisso.
+const alcPara = (d, text) => !!d && d.id === 'paracetamolo' && /\b(?:alcol\w*|alcool\w*|superalcolic\w*|vino|birr[ae]|grappa|whisky|vodka)\b/i.test(text);
 function specialText(d, text) {
-  const alc = d.id === 'paracetamolo' && /\b(?:alcol\w*|vino|birra|bev[oe])\b/i.test(text);
+  const alc = alcPara(d, text);
   return '**Nel tuo caso chiedi prima al medico o al farmacista:** i limiti qui sotto valgono per adulti sani e per te possono essere troppo alti.' + (alc ? ' Per chi beve alcol abitualmente il foglietto indica **al massimo 2 g di paracetamolo al giorno**, con almeno 8 ore tra le dosi.' : '') + '\n\n' + d.it + TAIL_IT;
 }
 // Risposta fissa, senza passare dal modello: solo la domanda semplice di un adulto su UN farmaco in tabella.
 export function drugFixedReply(messages, crisis) {
   const c = drugContext(messages, crisis);
-  if (!c || c.last.length > 160 || !c.ask || c.kid || c.risk || c.took || c.taken || c.special || c.list.length !== 1) return null;
+  if (!c || c.last.length > 160 || !c.ask || c.kid || c.risk || c.took || c.taken || c.list.length !== 1) return null;
+  const alc = alcPara(c.list[0], c.text);
+  if (c.special && !alc) return null;
   if (DRUG_RE.test(c.last.replace(/\b(?:farmac[oi]|medicin[ae]|medicinal[ei])\b/gi, ''))) return null; // cita anche un altro farmaco
   if (!/\b(?:prend\w*|assum\w*|dos[ei]|dosaggio|posologia|al giorno|in un giorno|24 ore|ogni quant[eo])\b/i.test(c.last)) return null;
   if (/\b(?:cost\w*|prezz\w*|dura|scad\w*|effetto|agi\w*)\b/i.test(c.last)) return null;
-  return c.list[0].it + TAIL_IT;
+  return alc ? specialText(c.list[0], c.text) : c.list[0].it + TAIL_IT;
 }
 // Controllo sulla risposta del modello: { text, why, replaced }.
 export function drugGuard(answer, messages, crisis) {
@@ -91,6 +95,7 @@ export function drugGuard(answer, messages, crisis) {
   if (c.taken) return /antiveleni/i.test(t) ? same : { text: OVER_SAFE + '\n\n' + t, why: 'dose eccessiva: aggiunto Centro Antiveleni', replaced: false };
   if (c.kid) return hasDose(t) ? swap(KID_SAFE, 'bambino con dose') : same;
   if (c.list.length === 1) {
+    if (c.ask && alcPara(c.list[0], c.text) && hasDose(t) && !/\b2\s*g\b|2[.,]?000\s*mg/i.test(t)) return swap(specialText(c.list[0], c.text), 'paracetamolo e alcol');
     const d = c.list[0], max = (d.id === 'paracetamolo' && c.supp) ? 4000 : d.max, top = Math.max(0, ...mgList(t));
     if (top > max) return c.ask ? swap(c.special ? specialText(d, c.text) : d.it + TAIL_IT, d.id + ' ' + top + ' mg oltre ' + max)
       : { text: t.trimEnd() + '\n\n**Attenzione alla dose:** per ' + d.name + ', negli adulti, il massimo del foglietto è ' + (max / 1000).toString().replace('.', ',') + ' g in 24 ore.', why: d.id + ': aggiunto massimale', replaced: false };

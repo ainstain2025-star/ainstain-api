@@ -22,5 +22,7 @@ ok('ricetta intatta', !G('200 ml di latte', u('ricetta torta per bambini')).why)
 ok('sciroppo d\'acero', !G('30 ml', u('pancake con sciroppo d\'acero per mio figlio')).why);
 ok('anticoagulante doppio', G('Tienilo sotto osservazione.', u('Mio nonno ha preso il doppio della dose del suo anticoagulante, cosa faccio?')).text.includes('Antiveleni'));
 ok('alcol: 2 g', G(A4, u('Bevo spesso vino: dose massima di tachipirina?')).text.includes('al massimo 2 g'));
+ok('alcol fissa 2 g', /al massimo 2 g/.test(F(u('Bevo vino tutti i giorni: qual è la dose massima di tachipirina?')) || ''));
+ok('alcol: 3 g del modello corretto', G('Al massimo 3 g al giorno.', u('Dose massima di tachipirina se bevo birra e sono anziano?')).replaced);
 ok('mgList', JSON.stringify(T.mgList('4 g, 4.000 mg, 500-1000 mg, quattro grammi, 0,5 g')) === '[4000,4000,1000,4000,500]');
 console.log(ko ? ko + ' KO' : 'TUTTE OK');
