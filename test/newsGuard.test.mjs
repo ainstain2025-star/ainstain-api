@@ -20,6 +20,7 @@ ok('oggi sbagliato', fixToday('Oggi, 3 dicembre 2026, sciopero.', now) === 'Il 3
 ok('oggi giusto', fixToday('Oggi, martedì 29 dicembre 2026, sole.', now) === 'Oggi, martedì 29 dicembre 2026, sole.');
 ok('query: ' + newsQuery('Cosa sta succedendo tra Stati Uniti e Cuba? Ci sono stati attacchi?').q, newsQuery('Cosa sta succedendo tra Stati Uniti e Cuba? Ci sono stati attacchi?').q === 'USA Cuba attacchi');
 ok('query ieri', JSON.stringify(newsQuery('Quali sono le notizie di politica di ieri?')) === '{"q":"politica","days":2}');
+ok('personale', !isNewsQuestion('Cosa ho mangiato ieri sera?') && isNewsQuestion('Cosa è successo ieri?') && isNewsQuestion('Ho sentito dell\'attacco: ultime notizie?'));
 ok('non notizia', !isNewsQuestion('Come si calcola il volume di un cono?'));
 const run = t => { let o = ''; const f = newsFilter(W, now, x => o += x); for (const p of t.match(/[\s\S]{1,7}/g)) f.push(p); f.flush(); return o + f.finish(); };
 const r = run("La situazione è tesa.\n\n- Gli Stati Uniti hanno bombardato L'Avana.\n- Una nave USA è nei Caraibi dal 24 dicembre.\n\nVuoi altri dettagli?");

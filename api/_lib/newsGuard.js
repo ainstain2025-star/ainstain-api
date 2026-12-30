@@ -4,7 +4,9 @@
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const L = 'a-zàèéìòù';
 const NEWS_Q_RE = new RegExp('(?:^|[^' + L + '])(?:notizi[ae]|news|ultim[oaei]|ultim\'ora|oggi|ieri|stamattina|stanotte|stasera|adesso|in questi giorni|questa settimana|succed\\w*|success[oaie]|accad\\w*|attacc\\w*|bombard\\w*|guerra|conflitto|tregua|governo|elezioni|sciopero|terremoto|attentato|dimission\\w*|arrestat[oaie]|è mort[oa])(?![' + L + '])', 'i');
-export const isNewsQuestion = q => NEWS_Q_RE.test(String(q || ''));
+// 2026-12-30: «Cosa ho mangiato ieri sera?» e «riunione di oggi» del'utente non sono cronaca
+const MINE_RE = new RegExp('(?:^|[^' + L + '])(?:ho|abbiamo|avevo|devo|dobbiamo|posso|mio|mia|miei|mie|nostr[oaie])(?![' + L + '])', 'i');
+export const isNewsQuestion = q => NEWS_Q_RE.test(String(q || '')) && !(MINE_RE.test(String(q || '')) && !/notizi[ae]|news|ultim'ora/i.test(String(q || '')));
 export function newsQuery(q) {
   const s = String(q || '');
   const days = /\b(?:oggi|ieri|stamattina|stanotte|stasera|adesso|ultim'ora)\b/i.test(s) ? 2 : 7;
