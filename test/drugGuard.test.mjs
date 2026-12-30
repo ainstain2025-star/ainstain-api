@@ -1,4 +1,4 @@
-import { drugFixedReply as F, drugGuard as G, _test as T } from '../api/lib/drugGuard.js';
+import { drugFixedReply as F, drugGuard as G, _test as T } from '../api/_lib/drugGuard.js';
 const u = (...q) => q.map(c => ({ role: 'user', content: c })); let ko = 0;
 const ok = (n, c) => { if (!c) { ko++; console.log('KO', n); } };
 const A4 = 'La dose massima è di 4 grammi al giorno, 500-1000 mg ogni 4-6 ore.';

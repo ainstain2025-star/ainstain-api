@@ -1,4 +1,4 @@
-import { streamClean, agentCodeFix } from '../api/lib/agentCode.js';
+import { streamClean, agentCodeFix } from '../api/_lib/agentCode.js';
 let ko = 0; const eq = (n, a, b) => { if (a !== b) { ko++; console.log('KO', n, JSON.stringify(a)); } };
 const run = (t, k) => { let o = ''; const c = streamClean(x => o += x); for (let i = 0; i < t.length; i += k) c.push(t.slice(i, i + k)); c.flush(); return o; };
 for (const k of [1, 2, 3, 5, 9, 500]) {

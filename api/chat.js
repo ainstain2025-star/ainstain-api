@@ -7,9 +7,9 @@ import { loadConfig, prettyName } from './lib/modelConfig.js';
 import { logRequest, redisPipeline } from './lib/reqlog.js';
 import { streamLimits, isUrgent, msLeft, perCallMs, busyError, URGENT_CALL_MS, CALL_TOTAL_MS } from './lib/tempi.js';
 import { sportsContext } from './lib/sports.js';
-import { isNewsQuestion, newsQuery, newsFilter } from './lib/newsGuard.js'; // 2026-12-30: notizie controllate contro le fonti
-import { AGENT_CODE_NOTE, agentCodeFix, streamClean } from './lib/agentCode.js'; // 2026-12-30
-import { drugContext, drugFixedReply, drugGuard } from './lib/drugGuard.js'; // 2026-12-29: dosi dei farmaci controllate dal codice, non dal modello
+import { isNewsQuestion, newsQuery, newsFilter } from './_lib/newsGuard.js'; // 2026-12-30: notizie controllate contro le fonti
+import { AGENT_CODE_NOTE, agentCodeFix, streamClean } from './_lib/agentCode.js'; // 2026-12-30
+import { drugContext, drugFixedReply, drugGuard } from './_lib/drugGuard.js'; // 2026-12-29: dosi dei farmaci controllate dal codice, non dal modello
 
 // ── Provider chain ────────────────────────────────────────────────────
 // NOTA su OpenRouter (fallback): il catalogo dei modelli gratuiti cambia
