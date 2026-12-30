@@ -9,6 +9,9 @@ const ps2 = P([o('Sony PlayStation 5 Slim', '499,00 €', 'Andrea Lolli Web'), o
 eq('maggioranza cara', ps2.map(x => x.n), [499, 529]);
 eq('basso isolato fuori', P([o('Dyson V15', '49,00 €', 'X'), o('Dyson V15', '549,00 €', 'QVC'), o('Dyson V15', '599,00 €', 'Unieuro')], 'Dyson V15').map(x => x.n), [549, 599]);
 eq('marketplace caro', B([{ n: 499, shop: 'A', known: false }, { n: 993, shop: 'MediaWorld', known: true }]).n, 499);
+const ps3 = P([o('Sony PlayStation 5 Slim NBA 2K26 Bundle', '499,99 €', 'GameStop'), o('PlayStation 5 Slim', '949,00 €', 'Distiphone'), o('PlayStation 5 Slim', '993,00 €', 'MediaWorld - Marketplace'), o('PlayStation 5 Slim + EA FC 26', '529,00 €', 'Unieuro')], 'PlayStation 5 Slim');
+eq('pacchetto piu\' economico', ps3.map(x => x.n), [499.99, 529]);
+eq('solo sconosciuti: niente risposta fissa', priceReply('X', [{ n: 949, shop: 'A' }, { n: 993, shop: 'B' }], now), '');
 eq('veicoli', P([o('Vespa Primavera 125 modellino', '30 €', 'Amazon')], 'Vespa Primavera 125'), []);
 for (const [t, w] of [['Quanto costa una PlayStation 5 Slim?', 'PlayStation 5 Slim'], ['Prezzo Garmin Forerunner 265', 'Garmin Forerunner 265'], ['Prezzo di AirPods Pro 3', 'AirPods Pro 3'], ['Qual è il prezzo dell\'iPhone 17?', 'iPhone 17'], ['Quanto costa una Vespa Primavera 125?', null], ['Quanto costa un iPhone 17 usato?', null], ['Quanto costa riparare un iPhone 17?', null], ['iPhone 17', null]]) eq('domanda: ' + t, Q(t), w);
 const rep = priceReply('Samsung Galaxy S25 FE', s25, now); eq('risposta', /da 529,90 €\*\* \(Unieuro\)/.test(rep) && /Negozio Ignoto a 510,00/.test(rep) && /30 dicembre 2026/.test(rep), true);

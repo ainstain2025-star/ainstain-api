@@ -852,6 +852,7 @@ async function serperOffers(query, key, diag) {
     const all = ((await res.json()).shopping || []).map(x => ({ ...x, title: decEnt(x.title || ''), source: decEnt(x.source || '') }));
     const o = pickOffers(all, query, w => FOREIGN_SHOP_RE.test(w));
     dg('ok ' + all.length + ' risultati, tenuti ' + o.length);
+    if (Array.isArray(diag)) diag.shopRaw = all.map(x => String(x.title).slice(0, 80) + ' | ' + x.price + ' | ' + x.source + (o.some(k => k.title === x.title && k.shop === String(x.source).trim()) ? ' | TENUTO' : ''));
     return o;
   } catch (e) { console.log('[shopping] ' + e.message); return []; }
 }
@@ -4010,6 +4011,7 @@ async function handlerCore(req) {
   const _pq = (_canWeb && !_personalMsg && !_cmp && !messagesHaveImage(messages) && body.stream !== false && /^(italian|italiano)$/.test(navDetectLang(messages))) ? priceQuestion(userText) : null;
   if (_pq && PRODUCT_BRAND_RE.test(_pq) && !userUrlsOf(userText).length) {
     const _pr = priceReply(_pq, await serperOffers(_pq, process.env.SERPER_API_KEY, _diagDeep), new Date());
+    if (body.shopDebug === 1) return new Response(JSON.stringify({ q: _pq, raw: _diagDeep.shopRaw || [], risposta: _pr }), { status: 200, headers: { ...cors, 'Content-Type': 'application/json' } }); // solo risultati pubblici di Google Shopping
     if (_pr) {
       console.log('[prezzo] risposta dal codice: ' + _pq);
       const _txt = _pr + (body.noOffer ? '' : (shoppingOffer(userText) || ''));
