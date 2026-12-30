@@ -23,7 +23,10 @@ export function pickOffers(list, query, isForeign) {
     if ((t.match(ACC_RE) || []).some(w => !q.includes(w.replace(/[oiae]$/, '')))) return false;
     return !VARIANTS.some(v => vre(v).test(t) !== vre(v).test(q)); // «S25» per «S25 FE» e viceversa: prodotti diversi
   });
-  const plain = a.filter(x => !BUNDLE_RE.test(x.title) || BUNDLE_RE.test(q)); if (plain.length) a = plain;
+  // un pacchetto (console + gioco) si scarta solo se costa piu' del prodotto da solo: se costa meno e' un'offerta vera (PS5 Slim, 30/12/2026)
+  a.forEach(x => { x.bundle = BUNDLE_RE.test(x.title) && !BUNDLE_RE.test(q); });
+  const plainMin = Math.min(...a.filter(x => !x.bundle).map(x => x.n));
+  if (isFinite(plainMin)) a = a.filter(x => !x.bundle || x.n < plainMin);
   // 2026-12-30 (prova dal vivo: PS5 Slim «da 993 EUR» con offerte a 499): la mediana buttava i prezzi giusti se la maggioranza era cara.
   // Si parte dal prezzo piu' basso; si scarta solo se e' isolato (nessun'altra offerta entro +35%) e ce ne sono altre piu' alte vicine tra loro.
   a.sort((x, y) => x.n - y.n);
@@ -36,7 +39,7 @@ export function pickOffers(list, query, isForeign) {
 }
 // il prezzo da citare: il piu' basso in un negozio conosciuto, altrimenti il piu' basso
 export const bestOffer = o => { const l = (o || [])[0]; return l ? (o.find(x => x.known && x.n <= l.n * 1.3) || l) : null; };
-export const offersBlock = o => (o || []).length ? 'PREZZI DA GOOGLE SHOPPING (negozi italiani, prodotto nuovo, prezzo del momento; cita il negozio, senza link di Google):\n' + o.slice(0, 6).map(x => '- ' + x.title + ' | ' + euro(x.n) + ' | negozio: ' + x.shop).join('\n') : '';
+export const offersBlock = o => (o || []).length ? 'PREZZI DA GOOGLE SHOPPING (negozi italiani, prodotto nuovo, prezzo del momento; cita il negozio, senza link di Google):\n' + o.slice(0, 6).map(x => '- ' + x.title + ' | ' + euro(x.n) + ' | negozio: ' + x.shop + (x.known ? '' : ' (venditore non verificato)')).join('\n') : '';
 const today = now => now.toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'long', year: 'numeric' });
 
 // «Quanto costa X?» -> nome del prodotto, solo se la domanda e' tutta li'
@@ -50,8 +53,9 @@ export function priceQuestion(text) {
 }
 export function priceReply(name, offers, now) {
   const b = bestOffer(offers); if (!b || offers.length < 2) return '';
+  if (!offers.some(x => x.known)) return ''; // solo venditori sconosciuti: meglio la risposta con ricerca web e fonti
   const rest = offers.filter(x => x !== b && (x.known || !b.known)).slice(0, 4), low = offers[0];
-  return '**' + name + ': da ' + euro(b.n) + '** (' + b.shop + ').\n\n' + (rest.length ? '**Altre offerte trovate:**\n' + rest.map(x => '- ' + x.shop + ': ' + euro(x.n)).join('\n') + '\n\n' : '')
+  return '**' + name + ': da ' + euro(b.n) + '** (' + b.shop + (b.bundle ? ', in un pacchetto con altri articoli' : '') + ').\n\n' + (rest.length ? '**Altre offerte trovate:**\n' + rest.map(x => '- ' + x.shop + ': ' + euro(x.n) + (x.bundle ? ' (pacchetto)' : '')).join('\n') + '\n\n' : '')
     + (low !== b ? 'C\'è anche ' + low.shop + ' a ' + euro(low.n) + ', un negozio che non riconosco: controllane l\'affidabilità prima di comprare.\n\n' : '')
     + (!b.known ? 'Sono negozi che non riconosco: controllane l\'affidabilità prima di comprare.\n\n' : '')
     + 'Prodotto nuovo, prezzi letti da Google Shopping il ' + today(now) + '. Versione, spedizione e disponibilità vanno verificate sul sito del negozio.';
@@ -68,7 +72,7 @@ export function tableFilter(items, offers, now, emit) {
   let buf = '', order = null, held = '', kept = 0, inTab = false; const miss = [];
   const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   const priceCell = (it, old) => {
-    const b = bestOffer(offers[it]); if (b) return euro(b.n) + ' – ' + b.shop;
+    const b = bestOffer(offers[it]); if (b) return euro(b.n) + ' – ' + b.shop + (b.bundle ? ' (pacchetto)' : '');
     const y = (String(old).match(/\b(20\d{2})\b/g) || []).map(Number);
     return y.length && Math.max(...y) < now.getFullYear() ? 'non trovato (ultimo dato: ' + old.replace(/[()]/g, '') + ')' : old;
   };
