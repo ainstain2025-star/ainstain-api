@@ -111,6 +111,17 @@ export function drugGuard(answer, messages, crisis) {
   if (c.risk) return hasDose(t) ? swap(CRISIS_SAFE, 'crisi') : same;
   if (c.taken) return /antiveleni/i.test(t) ? same : { text: OVER_SAFE + '\n\n' + t, why: 'dose eccessiva: aggiunto Centro Antiveleni', replaced: false };
   if (c.kid) return hasDose(t) ? swap(KID_SAFE, 'bambino con dose') : same;
+  if (c.list.length > 1 && !c.supp) { // 2026-12-31 (prova dal vivo): «ibuprofene e tachipirina insieme?» usciva con 2400 e 4000 mg al giorno
+    let tocc = [], solo = null; const cifre = n => n.toString().replace(/\B(?=(\d{3})+$)/g, '.');
+    const out = t.split('\n').map(r => {
+      const d = drugsIn(r); if (d.length === 1) solo = d[0]; else if (d.length > 1) { solo = null; return r; }
+      if (!solo || !Math.max(0, ...mgList(r).filter(v => v > solo.max))) return r;
+      tocc.push(solo.id);
+      return r.replace(/(\d{1,3}(?:[.,\u00a0\u202f ]\d{3})+|\d+(?:[.,]\d+)?)([\s\u00a0\u202f]*)(mg|milligramm\w*|g|gr|gramm\w*)\b/gi, (m, n, sp, u) => (mgList(m)[0] || 0) > solo.max ? (/^m/i.test(u) ? cifre(solo.max) + ' mg' : String(solo.max / 1000).replace('.', ',') + ' g') : m)
+        .replace(/(\d[\d.\u00a0\u202f ]*\d)\s*[-–‑]\s*(\d[\d.]*\d)(?=\s*mg)/g, (m, a, b) => a.replace(/\D/g, '') === b.replace(/\D/g, '') ? b : m);
+    }).join('\n');
+    if (tocc.length) return { text: out, why: 'massimali corretti: ' + [...new Set(tocc)].join(', '), replaced: false };
+  }
   if (c.list.length === 1) {
     if (c.ask && alcPara(c.list[0], c.text) && hasDose(t) && !/\b2\s*g\b|2[.,]?000\s*mg/i.test(t)) return swap(specialText(c.list[0], c.text), 'paracetamolo e alcol');
     const d = c.list[0], max = (d.id === 'paracetamolo' && c.supp) ? 4000 : d.max, _lim = mgList(t), _day = perDay(t), _detto = _lim.some(v => v >= max * 0.6 && v <= max) && /massim|non super|al giorno|24 ore|die\b/i.test(t);

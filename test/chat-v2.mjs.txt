@@ -30,4 +30,9 @@ await c('dose bimbo',['Mio figlio di 4 anni ha la febbre',{role:'assistant',cont
 await c('dose adulto',['Quanta tachipirina posso prendere al giorno?'],[],o=>/3 g/.test(o)&&!viste.length);
 await c('foto',[{role:'user',content:[{type:'text',text:'cosa dice?'},{type:'image_url',image_url:{url:'data:image/png;base64,iVBORw0KGgo='}}]}],[T('Una bolletta.')+Z('stop')],o=>/bolletta/.test(o));
 await c('tutto giù',['ciao'],Array(12).fill(429),o=>/ERR/.test(o));
+const FOTO={role:'user',content:[{type:'text',text:'cosa dice?'},{type:'image_url',image_url:{url:'data:image/png;base64,iVBORw0KGgo='}}]};
+await c('foto e ricerca, visivi giù',[FOTO,{role:'assistant',content:'Ibis Parigi.'},'cercane uno simile'],[K('cerca_web',{ricerca:'hotel'}),429,429,429,T('Ecco un hotel.')+Z('stop')],o=>/Ecco un hotel/.test(o));
+await c('numero inventato',['Mi è arrivato un SMS delle Poste'],[T('Non cliccare. Inoltra al numero +39 800 900 900. Cancella il messaggio.')+Z('stop')],o=>!/900/.test(o)&&/Cancella/.test(o));
+await c('strumento nel testo',['consigli?'],[T('Ecco.\n(Invio al tool per il calcolo)\nCiao.')+Z('stop')],o=>!/tool/.test(o)&&/Ciao/.test(o));
+await c('codice intatto',['codice'],[T('```python\ntel = "800 900 900"\nprint(tel)\n```\n')+Z('stop')],o=>/800 900 900/.test(o));
 process.exit(0)
