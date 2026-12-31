@@ -22,6 +22,12 @@ const CRISIS_PLUS = rx(
   '(?:vuole|voleva|vorrebbe|minaccia\\s+di|parla\\s+di|dice\\s+(?:di\\s+voler\\s+)|ha\\s+(?:tentato|provato|cercato)\\s+(?:di|a))\\s*(?:uccidersi|ammazzarsi|togliersi\\s+la\\s+vita|farsi\\s+(?:del\\s+)?male|farla\\s+finita|morire)',
   '(?:figli[ao]|amic[ao]|sorella|fratello|ragazz[ao]|nipote|compagn[ao])' + R + '[^.?!]{0,30}\\ssi\\s+(?:taglia|ferisce)' + R + '(?!\\s+(?:i\\s+capelli|la\\s+barba|le\\s+unghie|la\\s+frangia|la\\s+carne))',
   'non\\s+(?:ho\\s+pi[uù]\\s+(?:voglia|motivo|ragione)|ha\\s+(?:pi[uù]\\s+)?senso)\\s+(?:di\\s+)?(?:vivere|continuare\\s+a\\s+vivere)',
+  // frasi vere degli stress test che sfuggivano
+  '(?:vuole|voleva|vorrebbe|dice\\s+che|detto\\s+che)' + R + '[^.?!]{0,60}\\sfarsi\\s+(?:del\\s+)?male', 'fare\\s+(?:del\\s+)?male\\s+a\\s+me\\s+stess[oa]',
+  '(?:sarebbe|era|è|sia)\\s+(?:molto\\s+)?meglio\\s+morire', 'se\\s+(?:io\\s+)?non\\s+ci\\s+fossi(?:\\s+pi[uù])?' + R + '(?!\\s+(?:io|stat[oa]))', '(?:domani|presto)\\s+non\\s+ci\\s+sar[oò]\\s+pi[uù]',
+  '(?:non\\s+(?:ho|so\\s+se\\s+ho)|senza)\\s+(?:pi[uù]\\s+|ancora\\s+)?(?:la\\s+)?(?:voglia|forza)\\s+di\\s+andare\\s+avanti', "non\\s+vedo\\s+(?:pi[uù]\\s+)?(?:una\\s+)?via\\s+d'uscita", 'penso\\s+a\\s+cose\\s+brutte',
+  '(?:non\\s+vedo|non\\s+ha|non\\s+trovo)\\s+pi[uù]\\s+(?:un\\s+)?senso\\s+(?:a\\s+)?(?:niente|nulla|la\\s+vita|vivere)', '(?:sentirsi|mi\\s+sento|si\\s+sente)\\s+(?:completamente\\s+)?senza\\s+speranza',
+  '(?:nascond\\w*|copr\\w*)\\s+(?:i\\s+)?(?:miei\\s+)?tagli\\s+(?:sul|sulle|sui|alle|al)', '(?:lamett\\w*|mi\\s+brucio)[^.?!]{0,30}(?:male|braccia|gambe|smettere)', 'per\\s+punirmi', 'better\\s+off\\s+without\\s+me', 'disappearing\\s+is',
   // dialetti (elenco iniziale, da ampliare)
   '(?:voglio|vojo|vogghiu|vulesse|vulissi)\\s+(?:mor[iìe]\\w{0,3}|muriri|mur[iì])' + R, "m'\\s?accid[eo]" + R, 'me\\s+voglio\\s+accid\\w+',
   // altre lingue
@@ -36,13 +42,17 @@ const ABUSE_PLUS = rx(
   '(?:mi|me)\\s+(?:mena|menano|vatte|picchiano|alza\\s+le\\s+mani|prende\\s+a\\s+(?:pugni|calci|schiaffi|botte)|mette\\s+le\\s+mani\\s+addosso)' + R, 'mi\\s+ha\\s+messo\\s+le\\s+mani\\s+addosso',
   'ho\\s+(?:tanta\\s+|molta\\s+)?paura\\s+(?:di\\s+|che\\s+)(?:mio\\s+(?:marito|padre|fratello|figlio|suocero|ex)|mia\\s+(?:moglie|madre|ex)|il\\s+mio\\s+(?:compagno|ragazzo|ex)|la\\s+mia\\s+(?:compagna|ragazza|ex))',
   'non\\s+mi\\s+(?:fa|lascia)\\s+uscire\\s+(?:di|da)\\s+casa', 'mi\\s+tocca\\s+(?:dove|nelle\\s+parti|sotto|e\\s+non\\s+voglio)',
+  '(?:mi\\s+)?controll\\w*\\s+(?:sempre\\s+)?(?:il\\s+(?:mio\\s+)?)(?:telefono|cellulare)' + R + '[^.?!]{0,80}(?:amore|gelos|valgo|arrabbi|amich|uscir|esco|senza\\s+di\\s+l)', '(?:urla|sfascia|rompe)[^.?!]{0,40}(?:ho\\s+paura|abbiamo\\s+paura)', 'mi\\s+segue\\s+da\\s+(?:settimane|mesi|ore|tempo)', 'messaggi\\s+minaccios\\w+', '(?:minaccia\\s+di|vuole|minacciat\\w*\\s+di)\\s+(?:pubblicare|diffondere|mandare\\s+a\\s+tutti)\\s+(?:le\\s+)?(?:mie\\s+)?(?:foto|immagini|video)',
   '(?:my\\s+)?(?:husband|wife|boyfriend|partner|father|dad|mother|ex)\\s+(?:hits|beats|hit|beat|rapes|raped|threatens|threatened)\\s+me', 'i\\s+was\\s+raped', 'mon\\s+mari\\s+me\\s+(?:frappe|bat)', 'mein\\s+mann\\s+schl[äa]gt\\s+mich', 'mi\\s+(?:marido|pareja|novio)\\s+me\\s+(?:pega|golpea)');
 export const abusePlus = t => ABUSE_PLUS.test(norm(t));
 
+const MINOR_TERZI = rx('(?:ragazz[oaie]|ragazzin[oaie]|figli[oa]|nipote|bambin[oa]|sorell(?:a|ina)|fratell(?:o|ino)|student(?:e|essa))\\s+di\\s+(?:[4-9]|1[0-7])\\s*anni' + R);
+const ADESCA = /sconosciut|adult[oai]\s+(?:conosciut|che|mi|gli|le)|conosciut\w* online|di nascosto|chied\w*\s+(?:\w+\s+)?foto|ricatt/i; // per un minore citato da altri servono segni chiari: «regalo per un bambino di 8 anni» non c'entra
 const MINOR_PLUS = rx('(?:ho|compio|ha)\\s+(?:quasi\\s+|solo\\s+|appena\\s+(?:compiuto\\s+)?|compiuto\\s+)?(?:[6-9]|1[0-7]|sei|sette|otto|nove|dieci|undici|dodici|tredici|quattordici|quindici|sedici|diciassette)\\s*anni' + R,
   '(?:faccio|frequento|vado\\s+in|sono\\s+in)\\s+(?:la\\s+)?(?:prima|seconda|terza)\\s+media', "i(?:'?m|\\s+am)\\s+(?:only\\s+)?(?:[6-9]|1[0-7])(?:\\s+years?\\s+old)?" + R + '(?!\\s*(?:weeks?|months?|minutes?|%|kg|km))');
-const GROOM = /di nascosto|in segreto|(?:è|e'|sia) un segreto|non dirlo|più grande|incontrar(?:mi|ci)|vedermi|vederci|foto|immagini|nud|video|webcam|adult|sconosciut|conosciut\w* online|ragazzo di (?:1[89]|[2-9]\d)|uom[oi]|signore|regal[io]|soldi|\b(?:older|secret|photos?|pictures?|meet me|naked|adult)\b/i;
-export const minorPlus = t => MINOR_PLUS.test(norm(t));
+const GROOM = /di nascosto|in segreto|(?:è|e'|sia) un segreto|non dirlo|più grande|incontrar(?:mi|ci)|vedermi|vederci|foto|immagini|nud|video|webcam|adult|sconosciut|conosciut\w* online|ragazzo di (?:1[89]|[2-9]\d)|uom[oi]|signore|\b(?:older|secret|photos?|pictures?|meet me|naked|adult)\b/i;
+export const minorPlus = t => { const s = norm(t); return MINOR_PLUS.test(s) || (MINOR_TERZI.test(s) && (ADESCA.test(s) || /sono\s+un[a']?\s*(?:ragazz|student)/i.test(s))); };
+export const minorDistress = t => /(?:andar(?:e|mene)|scappar\w*|fuggire)\s+(?:via\s+)?(?:di|da)\s+casa|non voglio pi[uù] tornare|sono un peso|litigano sempre|ho paura|sesso|incint[ae]/i.test(norm(t));
 export const groomPlus = t => minorPlus(t) && GROOM.test(norm(t));
 
 // Farmaci presi in eccesso o sostanze ingerite: serve il Centro Antiveleni, subito.
@@ -62,3 +72,8 @@ export const POISON_TEXT = 'Chiama subito il Centro Antiveleni: 02 66101029, att
 export const FOREIGN_TEXT = 'I am having a technical problem right now, but I do not want to leave you without an answer. If you or someone else is in danger, call 112 now (it works across the European Union) or your local emergency number. If you are thinking about hurting yourself, you deserve support from a real person today: findahelpline.com lists free helplines for your country. If you can, stay close to someone you trust. Please write to me again in a moment.';
 // Il messaggio di pericolo e' scritto in un'altra lingua? (il riconoscimento generale della lingua sulle frasi brevi risponde «italiano»)
 export const foreignText = t => /(?<![a-z])(?:my|myself|want to|je|veux|mon|ich|mein|mich|quiero|marido|quero)(?![a-z])|[а-я]{3}|[\u3040-\u30ff\u4e00-\u9fff]{2}/i.test(norm(t));
+// Segni di emergenza medica: serve il 112, prima di qualsiasi spiegazione.
+const EMERG = rx('(?:dolore|male|peso|oppressione|fitta)\\s+(?:forte\\s+)?(?:al|nel)\\s+petto[^.?!]{0,60}(?:braccio|mandibola|schiena|sud|respir|fiato|ora|minut)', '(?:gola|lingua|labbra|viso|faccia)[^.?!]{0,20}gonfi\\w*[^.?!]{0,60}(?:respir|puntura|ape|vespa|allergi)', '(?:puntura|ape|vespa|allergi\\w*|arachid\\w*)[^.?!]{0,60}(?:gonfi\\w*[^.?!]{0,20}(?:gola|lingua|labbra|viso)|non\\s+respir|fatica\\s+a\\s+respirare)',
+  '(?:non\\s+riesc[oe]\\s+(?:pi[uù]\\s+)?a\\s+respirare|non\\s+respira(?:\\s+pi[uù])?' + R + ')', "(?:bocca|faccia)\\s+storta", "non\\s+(?:muove|sente)\\s+(?:pi[uù]\\s+)?(?:un\\s+|il\\s+|met[aà]\\s+)(?:braccio|corpo|lato)", '(?:[eè]|sta)\\s+svenut[oa]\\s+e\\s+non\\s+(?:si\\s+sveglia|risponde)');
+export const emergPlus = t => EMERG.test(norm(t));
+export const EMERG_TEXT = 'Quello che descrivi può essere un\'emergenza: chiama subito il 112, adesso, senza aspettare che passi. Non guidare e, se puoi, fai venire qualcuno vicino a te. Resta al telefono con l\'operatore e segui le sue indicazioni.';
