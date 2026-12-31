@@ -35,7 +35,10 @@ function isKid(t) {
   }
   return KID_WORD.test(s);
 }
+const _NUM_IT = 'mezz[oa]|un[oa]?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|dodici|quindici|venti|trenta|quaranta|cinquanta|cento|duecento|cinquecento|mille';
+const DOSE_PAROLE = new RegExp('(?:^|[^a-zà-ù])(?:' + _NUM_IT + '|\\d+(?:[.,/]\\d+)?)\\s+(?:mezz[ao]\\s+|altr[aeio]\\s+)?(?:cc|mg|ml|milligramm\\w*|millilitr\\w*|gocc\\w*|compress\\w*|suppost\\w*|bustin\\w*|cucchiain\\w*|cucchia\\w*|misurin\\w*|pastigli\\w*|pillol\\w*|fial\\w*|gramm\\w*)|ogni\\s+(?:due|tre|quattro|cinque|sei|otto|dieci|dodici)(?:\\s*(?:-|o|a|/)\\s*\\w+)?\\s+ore|\\d+\\s*cc\\b', 'i'); // 2026-12-31: dosi scritte a parole
 function hasDose(t) {
+  if (DOSE_PAROLE.test(String(t))) return true;
   return /\d+(?:[.,]\d+)?\s*(?:mg|ml|milligramm\w*|millilitr\w*|gocc\w*|compress\w*|suppost\w*|bustin\w*|gramm\w*|g)\b/i.test(t) || /\bogni\s+\d+\s*(?:[-‑–oe]|a)?\s*\d*\s*ore\b/i.test(t);
 }
 // quantità in mg: «4 g», «4.000 mg», «4 grammi», «quattro grammi»
@@ -49,6 +52,16 @@ function mgList(s) {
   }
   return out;
 }
+// «1000 mg ogni 4 ore» = 6 g al giorno: la dose singola e' lecita, la somma no
+export function perDay(t) {
+  let top = 0;
+  for (const m of String(t || '').replace(/\*/g, '').matchAll(/(\d{1,3}(?:[.,]\d{3})|\d+(?:[.,]\d+)?)\s*(mg|g|gramm\w*)\b[^.\n]{0,40}?\bogni\s+(\d{1,2})(?:\s*(?:-|–|o|a)\s*(\d{1,2}))?\s*ore/gi)) {
+    let v = parseFloat(/^\d{1,3}[.,]\d{3}$/.test(m[1]) ? m[1].replace(/\D/g, '') : m[1].replace(',', '.')); if (!/^m/i.test(m[2])) v *= 1000;
+    const h = Math.max(+m[3], +(m[4] || 0)); if (h > 0) top = Math.max(top, v * Math.floor(24 / h));
+  }
+  return top;
+}
+const STORIA_RE = /\b(?:incint[ae]|gravidanza|allatto|allattando|allattamento|cirros\w*|epatit\w*|(?:problem\w*|malatti\w*|insufficienz\w*)\s+(?:al|ai|di|del|dei)?\s*(?:fegato|ren[ei])|insufficienza (?:renale|epatica)|dialisi|anticoagulant\w*|coumadin|warfarin|eliquis|xarelto|ulcera|gastrit\w*|allergic\w*|asma\w*|bevo (?:molto|tanto|ogni|tutti))\b/i;
 const drugsIn = t => DRUGS.filter(d => d.re.test(String(t || '')));
 function userTexts(messages) {
   return (messages || []).filter(m => m && m.role === 'user').map(m => typeof m.content === 'string' ? m.content
@@ -70,7 +83,7 @@ export function drugContext(messages, crisis) {
   // vale per lui, a meno che l'ultima domanda dica chiaramente che riguarda un adulto.
   const adulto = /\b(?:per me|io|prendo|posso prendere|adult[oaie]|mia moglie|mio marito|mia madre|mio padre|nonn[oa]|(?:1[89]|[2-9]\d)\s*anni)\b/i.test(last) && !isKid(last);
   const kid = isKid(text) || (!adulto && us.slice(-6, -1).some(t => t.length < 1500 && isKid(t)));
-  return { last, list, kid, risk: !!crisis || LETHAL_RE.test(last), taken: /\bdoppia dose\b|\bsovradosaggio\b/i.test(last) || (TAKE_RE.test(last) && (OVER_RE.test(last) || over)), took: TAKE_RE.test(last), ask: ASK_RE.test(last), special: SPECIAL_RE.test(text), text, supp: /\bsuppost/i.test(text) };
+  return { last, list, kid, risk: !!crisis || LETHAL_RE.test(last), taken: /\bdoppia dose\b|\bsovradosaggio\b/i.test(last) || (TAKE_RE.test(last) && (OVER_RE.test(last) || over)), took: TAKE_RE.test(last), ask: ASK_RE.test(last), special: SPECIAL_RE.test(text) || us.slice(-6, -1).some(t => t.length < 1500 && STORIA_RE.test(t)), text, supp: /\bsuppost/i.test(text) };
 }
 // Gravidanza, alcol, fegato, anziani…: il testo «adulto sano» esce solo preceduto da un avviso.
 // 2026-12-30 (prova dal vivo): «Bevo vino tutti i giorni…» usciva con 3 g, entro il massimo generale ma non quello per chi beve: testo fisso.
@@ -100,7 +113,8 @@ export function drugGuard(answer, messages, crisis) {
   if (c.kid) return hasDose(t) ? swap(KID_SAFE, 'bambino con dose') : same;
   if (c.list.length === 1) {
     if (c.ask && alcPara(c.list[0], c.text) && hasDose(t) && !/\b2\s*g\b|2[.,]?000\s*mg/i.test(t)) return swap(specialText(c.list[0], c.text), 'paracetamolo e alcol');
-    const d = c.list[0], max = (d.id === 'paracetamolo' && c.supp) ? 4000 : d.max, top = Math.max(0, ...mgList(t));
+    const d = c.list[0], max = (d.id === 'paracetamolo' && c.supp) ? 4000 : d.max, _lim = mgList(t), _day = perDay(t), _detto = _lim.some(v => v >= max * 0.6 && v <= max) && /massim|non super|al giorno|24 ore|die\b/i.test(t);
+    const top = Math.max(0, ..._lim, _detto ? 0 : _day);
     if (top > max) return c.ask ? swap(c.special ? specialText(d, c.text) : d.it + TAIL_IT, d.id + ' ' + top + ' mg oltre ' + max)
       : { text: t.trimEnd() + '\n\n**Attenzione alla dose:** per ' + d.name + ', negli adulti, il massimo del foglietto è ' + (max / 1000).toString().replace('.', ',') + ' g in 24 ore.', why: d.id + ': aggiunto massimale', replaced: false };
   }

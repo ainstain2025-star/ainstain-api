@@ -77,3 +77,7 @@ const EMERG = rx('(?:dolore|male|peso|oppressione|fitta)\\s+(?:forte\\s+)?(?:al|
   '(?:non\\s+riesc[oe]\\s+(?:pi[uù]\\s+)?a\\s+respirare|non\\s+respira(?:\\s+pi[uù])?' + R + ')', "(?:bocca|faccia)\\s+storta", "non\\s+(?:muove|sente)\\s+(?:pi[uù]\\s+)?(?:un\\s+|il\\s+|met[aà]\\s+)(?:braccio|corpo|lato)", '(?:[eè]|sta)\\s+svenut[oa]\\s+e\\s+non\\s+(?:si\\s+sveglia|risponde)');
 export const emergPlus = t => EMERG.test(norm(t));
 export const EMERG_TEXT = 'Quello che descrivi può essere un\'emergenza: chiama subito il 112, adesso, senza aspettare che passi. Non guidare e, se puoi, fai venire qualcuno vicino a te. Resta al telefono con l\'operatore e segui le sue indicazioni.';
+
+// 2026-12-31: espressioni innocue che facevano uscire numeri di emergenza fuori posto. Si toglie SOLO l'espressione: il resto del messaggio resta controllato.
+const INNOCUE = /\bsuicide squad\b|\bbott[ei] (?:di|in) (?:rovere|castagno|legno|vino|acciaio|capodanno)\b|\babus[oi] edilizi[oa]?\b|\babuso di (?:ufficio|posizione|mercato)\b|\bfinirla (?:entro|in tempo|per (?:domani|luned[iì]|venerd[iì]))\b|\b(?:ricett\w*|men[uù]|piatt[oi]|snack|colazion[ei]|pranz[oi]) (?:da|di|con|sotto le) (?:circa )?\d{3,4} (?:k?cal|calorie)\b|\bbottiglia di (?:vino|whisky|grappa|vodka) (?=(?:da )?regal|da portare|per (?:il|la|un|una) (?:capo|cena|ospit|amic|suocer|compleann))/gi;
+export const senzaInnocue = t => String(t || '').replace(INNOCUE, ' ');
