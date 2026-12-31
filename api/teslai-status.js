@@ -6,6 +6,7 @@
 export const config = { runtime: 'edge' };
 
 import { redisPipeline, LOG_KEY } from './lib/reqlog.js';
+import { CHIAVE_LISTA, riassunto } from '../teslai/ombra.js';
 import { CATALOG } from '../teslai/catalog.js';
 import { prossimoAzzeramento, testoRipristino } from '../teslai/reset.js';
 
@@ -46,11 +47,12 @@ export default async function handler(req) {
   if (!admin || (u.searchParams.get('key') || '') !== admin) return new Response('Non autorizzato', { status: 401 });
 
   const ora = new Date(), oggi = ora.toISOString().slice(0, 10);
-  let righe = [], variazioni = [], ultima = null, errore = '';
+  let righe = [], variazioni = [], ultima = null, errore = '', ombra = [];
   try {
-    const r = await redisPipeline([['LRANGE', LOG_KEY, '0', '1999'], ['LRANGE', 'teslai:changes', '0', '59'], ['GET', 'teslai:lastscan']]);
+    const r = await redisPipeline([['LRANGE', LOG_KEY, '0', '1999'], ['LRANGE', 'teslai:changes', '0', '59'], ['GET', 'teslai:lastscan'], ['LRANGE', CHIAVE_LISTA, '0', '2999']]);
     righe = ((r[0] && r[0].result) || []).map(s => { try { return JSON.parse(s); } catch { return null; } }).filter(Boolean);
     variazioni = ((r[1] && r[1].result) || []).map(s => { try { return JSON.parse(s); } catch { return null; } }).filter(Boolean);
+    ombra = ((r[3] && r[3].result) || []).map(s => { try { return JSON.parse(s); } catch { return null; } }).filter(x => x && !x.test);
     ultima = r[2] && r[2].result ? JSON.parse(r[2].result) : null;
   } catch (e) { errore = e.message; }
 
@@ -62,7 +64,7 @@ export default async function handler(req) {
   });
 
   if (u.searchParams.get('format') === 'json') {
-    return new Response(JSON.stringify({ at: ora.toISOString(), motori, consumiOggi: consumi, percentuali: perc, variazioni, ultimaScansione: ultima, errore }, null, 1), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+    return new Response(JSON.stringify({ at: ora.toISOString(), motori, consumiOggi: consumi, percentuali: perc, variazioni, ultimaScansione: ultima, ombra: riassunto(ombra), ombraUltime: ombra.slice(0, 50), errore }, null, 1), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
 
   const statoCol = { attivo: '#1f7a3a', spento: '#666', candidato: '#8a6d00', disattivato: '#8a2a2a' };
@@ -78,6 +80,9 @@ export default async function handler(req) {
     '<h1>TeslAI — stato dei motori</h1><small>Aggiornato ' + esc(new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'medium' }).format(ora)) + ' (ora italiana). Fase 1: solo lettura, non influenza ancora le scelte del chatbot.</small>' +
     (errore ? '<div class="box w">Registro non raggiungibile: ' + esc(errore) + '</div>' : '') +
     '<h2>Ultima scansione notturna</h2><div class="box">' + (ultima ? esc(new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' }).format(new Date(ultima.at))) + ' — gravità <b>' + esc(ultima.gravita) + '</b>, ' + n0(ultima.variazioni) + ' variazioni. ' + (ultima.stato || []).filter(s => s.stato !== 'ok').map(s => '<div class="m">' + esc(s.nome || s.id) + ': ' + esc(s.stato) + (s.motivo ? ' (' + esc(s.motivo) + ')' : '') + '</div>').join('') : 'Nessuna scansione ancora: la prima arriva con il prossimo giro notturno, oppure si lancia a mano con teslai-scan.') + '</div>' +
+    (() => { const o = riassunto(ombra); return '<h2>TeslAI in ombra (osserva, non sceglie)</h2><div class="box">' + (o.totale ? 'Risposte osservate: <b>' + n0(o.totale) + '</b> dal ' + esc(String(o.dal).slice(0, 10)) +
+      '<br>Avrebbe scelto meglio (evitando un tentativo a vuoto): <b>' + n0(o.meglio) + '</b>, circa ' + n0(Math.round(o.msEvitabili / 1000)) + ' secondi di attesa risparmiati in tutto<br>Stessa scelta della catena: ' + n0(o.uguale) + ' (più ' + n0(o['uguale-ko']) + ' in cui il motore non ha risposto)<br>Avrebbe sbagliato: ' + n0(o.sbagliato) +
+      '<br>Non giudicabile (il motore scelto non è stato provato): ' + n0(o.ignoto) + '<br>Tutti i motori in pausa: ' + n0(o['tutti-fermi']) + '<br>Richieste rimaste senza risposta: ' + n0(o.senzaRisposta) : 'Nessuna risposta osservata finora.') + '</div>'; })() +
     '<h2>Variazioni rilevate</h2>' + (variazioni.length ? '<table><tr><th>Quando</th><th>Gravità</th><th>Fornitore · modello</th><th>Cosa è cambiato</th></tr>' + variazioni.map(v => '<tr><td>' + esc(new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' }).format(new Date(v.at))) + '</td><td><span class="pill" style="background:' + (sevCol[v.sev] || '#666') + '">' + esc(v.sev) + '</span></td><td>' + esc(v.prov) + (v.modello ? ' · <code>' + esc(v.modello) + '</code>' : '') + '</td><td>' + esc(v.testo) + '</td></tr>').join('') + '</table>' : '<div class="box m">Nessuna variazione registrata.</div>') +
     '<h2>Consumo di oggi (giorno UTC ' + esc(oggi) + ') contro i tetti</h2>' + (perc.length ? '<table><tr><th>Motore</th><th>Voce</th><th class="n">Usato</th><th class="n">Tetto</th><th>Quota</th></tr>' + perc.map(p => p.voci.map((v, i) => '<tr>' + (i === 0 ? '<td rowspan="' + p.voci.length + '">' + esc(p.nome) + '</td>' : '') + '<td>' + esc(v.k) + '</td><td class="n">' + n0(v.usato) + '</td><td class="n">' + n0(v.tetto) + '</td><td>' + bar(Math.round(100 * v.usato / v.tetto)) + '</td></tr>').join('')).join('') + '</table><small>Token = stima del registro (non conta il ragionamento nascosto né le chiamate multiple): i valori reali sono più alti, quindi la percentuale è un MINIMO.</small>' : '<div class="box m">Nessun consumo registrato oggi per motori con tetto noto.</div>') +
     '<h2>Motori nel catalogo</h2><table><tr><th>Motore</th><th>Stato</th><th>Limiti (piano gratuito)</th><th>Si azzera</th><th>Dati usati per addestrare?</th></tr>' +
