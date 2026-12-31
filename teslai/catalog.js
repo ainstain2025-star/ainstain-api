@@ -131,8 +131,8 @@ export const MODELLI_IN_USO = [
 export const PAGINE_DA_OSSERVARE = [
   { id: 'groq-limiti',   url: 'https://console.groq.com/docs/rate-limits' },
   { id: 'cf-prezzi',     url: 'https://developers.cloudflare.com/workers-ai/platform/pricing/' },
-  { id: 'or-limiti',     url: 'https://openrouter.ai/docs/api-reference/limits' },
-  { id: 'gemini-limiti', url: 'https://ai.google.dev/gemini-api/docs/rate-limits' },
+  { id: 'or-limiti',     url: 'https://openrouter.ai/docs/api-reference/limits.md' }, // versione di solo testo: niente menu e codice che cambiano ogni giorno
+  { id: 'gemini-limiti', url: 'https://ai.google.dev/gemini-api/docs/rate-limits.md.txt' },
   { id: 'ovh-gratis',    url: 'https://www.ovhcloud.com/en/public-cloud/ai-endpoints/' },
   { id: 'scw-prezzi',    url: 'https://www.scaleway.com/en/pricing/model-as-a-service/' },
 ];
@@ -154,3 +154,6 @@ export const TESTI_PUBBLICI = {
   sambanova:  { nota: 'Disattivato dal 3 dicembre: ora richiede un metodo di pagamento.', privacy: '' },
   mistral:    { nota: 'Il piano gratuito non include l\'API e dal 1 gennaio è a pagamento. Non è più nella catena; resta in catalogo per il piano Premium.', privacy: '' },
 };
+
+// Nomi leggibili delle pagine osservate, per email e pagina pubblica.
+export const NOMI_PAGINE = { 'groq-limiti': 'Groq, limiti', 'cf-prezzi': 'Cloudflare, prezzi', 'or-limiti': 'OpenRouter, limiti', 'gemini-limiti': 'Gemini, limiti', 'ovh-gratis': 'OVHcloud, piano gratuito', 'scw-prezzi': 'Scaleway, prezzi' };

@@ -17,7 +17,7 @@ async function mail(env, r) {
   if (!key) return { ok: false, error: 'RESEND_API_KEY mancante' };
   const esc = (s) => String(s).replace(/</g, '&lt;');
   const righe = r.variazioni.filter(v => v.sev !== 'info').map(v => '<li><b>' + esc(v.sev.toUpperCase()) + '</b> ' + esc(v.prov) + (v.modello ? ' · ' + esc(v.modello) : '') + ': ' + esc(v.testo) + '</li>').join('');
-  const html = '<div style="font-family:system-ui,sans-serif;max-width:560px"><h2>TeslAI: variazioni rilevate</h2><ul>' + righe + '</ul><p><a href="https://ainstain-api.vercel.app/api/teslai-status">Apri la pagina di stato</a></p></div>';
+  const html = '<div style="font-family:system-ui,sans-serif;max-width:560px"><h2>TeslAI: variazioni rilevate</h2><ul>' + righe + '</ul><p>Per ora è solo un\'informazione: il chatbot continua a funzionare come prima.</p><p><a href="https://ainstain.site/teslai.html#variazioni">Vedi le variazioni sulla pagina TeslAI</a> (senza password)</p></div>';
   try {
     const x = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: env.MAIL_FROM || 'AInstAIn <onboarding@resend.dev>', to: [env.ALERT_EMAIL || 'ainstain2025@gmail.com'], subject: 'TeslAI: ' + r.gravita + ' — variazioni nei motori AI', html }) });

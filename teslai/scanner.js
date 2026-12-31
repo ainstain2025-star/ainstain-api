@@ -7,7 +7,7 @@
 //  3. guarda alcune pagine di condizioni (limiti, prezzi): se il testo è cambiato lo segnala come "da guardare";
 //  4. classifica ogni variazione: critico (tocca un modello che usiamo), avviso, informazione.
 // Non decide nulla e non cambia nulla: segnala. Le funzioni sono pure e ricevono `deps` (fetch, tempo) per essere provate senza rete.
-import { MODELLI_IN_USO, PAGINE_DA_OSSERVARE } from './catalog.js';
+import { MODELLI_IN_USO, PAGINE_DA_OSSERVARE, NOMI_PAGINE } from './catalog.js';
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
 const perMilione = (v) => { const n = num(v); return n == null ? null : Math.round(n * 1e6 * 10000) / 10000; };
@@ -70,6 +70,29 @@ export function pulisciHtml(html) {
     .replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 }
+// 31 dic 2026: l'impronta di TUTTA la pagina cambiava quasi ogni giorno senza che cambiasse un limite (falsi avvisi).
+// Ora si confrontano solo le frasi che parlano di limiti o prezzi E contengono un numero.
+// Le righe di tabella con un numero si tengono sempre: i limiti stanno quasi sempre li'.
+export function frasiLimiti(grezzo) {
+  const righe = String(grezzo || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<tr[\s>][\s\S]*?<\/tr>/gi, r => '\n| ' + r.replace(/\s+/g, ' ').replace(/<\/t[dh]>/gi, ' | ').replace(/<[^>]+>/g, ' ') + '\n')
+    .replace(/<\/(?:p|li|h\d|div|section)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').toLowerCase().split('\n');
+  const out = new Set();
+  for (const r of righe) {
+    const tab = r.trim().startsWith('|');
+    for (const x of tab ? [r] : r.split(/(?<=[.;!?])\s+/)) {
+      const f = x.replace(/\s+/g, ' ').trim();
+      if (f.length < 8 || f.length > 400 || !/\d/.test(f)) continue;
+      if (tab || /limit|request|per (?:minute|day|month)|\brpm\b|\brpd\b|\btpm\b|\btpd\b|neuron|credit|free|reset|\$|€/.test(f)) out.add(f);
+    }
+  }
+  return [...out].sort().slice(0, 500);
+}
+export function confrontaFrasi(prima, ora) {
+  const a = new Set(prima), b = new Set(ora);
+  return { nuove: ora.filter(x => !a.has(x)), tolte: prima.filter(x => !b.has(x)) };
+}
 async function impronta(testo) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(testo));
   return Array.from(new Uint8Array(d)).slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
@@ -78,9 +101,9 @@ async function leggiPagina(deps, p) {
   try {
     const r = await deps.fetch(p.url, { headers: { 'User-Agent': 'TeslAI-scanner (ainstain.site)' }, signal: AbortSignal.timeout(12000) });
     if (!r.ok) return { id: p.id, stato: 'errore', motivo: 'HTTP ' + r.status };
-    const t = pulisciHtml(await r.text());
+    const grezzo = await r.text(), t = pulisciHtml(grezzo);
     if (t.length < 500) return { id: p.id, stato: 'errore', motivo: 'pagina quasi vuota (si carica con JavaScript?)' };
-    return { id: p.id, stato: 'ok', h: await impronta(t), len: t.length };
+    return { id: p.id, stato: 'ok', h: await impronta(t), len: t.length, frasi: frasiLimiti(grezzo) };
   } catch (e) { return { id: p.id, stato: 'errore', motivo: String(e && e.message || e).slice(0, 120) }; }
 }
 
@@ -133,8 +156,12 @@ export async function scansiona(deps, opz = {}) {
     stato.push({ tipo: 'pagina', id: p.id, stato: p.stato, motivo: p.motivo });
     if (p.stato !== 'ok') continue;
     const prima = await deps.carica('pagina:' + p.id);
-    if (prima && prima.h !== p.h) variazioni.push({ sev: 'avviso', prov: p.id, modello: '', tipo: 'pagina', testo: 'La pagina delle condizioni è cambiata (' + prima.len + ' → ' + p.len + ' caratteri): da leggere' });
-    salvare.pagine[p.id] = { h: p.h, len: p.len };
+    const nome = NOMI_PAGINE[p.id] || p.id;
+    if (prima && Array.isArray(prima.frasi) && prima.h !== p.h) {
+      const d = confrontaFrasi(prima.frasi, p.frasi), taglia = x => '«' + x.slice(0, 160) + '»';
+      if (d.nuove.length || d.tolte.length) variazioni.push({ sev: 'avviso', prov: nome, modello: '', tipo: 'pagina', testo: 'Sono cambiate frasi sui limiti o sui prezzi.' + (d.tolte.length ? ' Prima: ' + d.tolte.slice(0, 2).map(taglia).join(' ') : '') + (d.nuove.length ? ' Adesso: ' + d.nuove.slice(0, 2).map(taglia).join(' ') : '') });
+    }
+    salvare.pagine[p.id] = { h: p.h, len: p.len, frasi: p.frasi };
   }
   const ordine = { critico: 0, avviso: 1, info: 2 };
   variazioni.sort((a, b) => ordine[a.sev] - ordine[b.sev]);
