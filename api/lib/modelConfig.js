@@ -51,6 +51,7 @@ async function redis(env, command) {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(command),
+    signal: AbortSignal.timeout(1500), // 2026-12-31: Redis muto teneva appesa la chat
   });
   if (!res.ok) throw new Error('Redis HTTP ' + res.status);
   const data = await res.json();

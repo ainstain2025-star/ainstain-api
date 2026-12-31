@@ -23,12 +23,12 @@ const TAKE_RE = /\b(?:ho|ha|abbiamo|hanno|avevo|aveva)\s+(?:già\s+|appena\s+)?(
 const OVER_RE = /\bdoppi[oa]\b|\btropp[oaie]\b|\bper (?:sbaglio|errore)\b|\bsovradosaggio\b|\boverdose\b|\bintera (?:scatola|confezione)\b|\b(?:[4-9]|\d{2,}|quattro|cinque|sei|sette|otto|nove|dieci)\s+(?:compress\w*|pastigli\w*|pillol\w*|bustin\w*|tachipirin\w*|suppost\w*)/i;
 // condizioni per cui il testo fisso «adulto sano» non basta: risponde il modello, ma la risposta resta controllata
 const SPECIAL_RE = /\b(?:incint[ae]|gravidanza|allatt\w*|fegato|epat\w*|cirros\w*|ren[ei]|dialisi|alcol\w*|alcool\w*|superalcolic\w*|vino|birr[ae]|grappa|whisky|vodka|anticoagulant\w*|coumadin|warfarin|eliquis|xarelto|ulcera|gastrit\w*|asma\w*|allerg\w*|anzian\w*|nonn[oa]|suppost[ae]|insieme|associar\w*|mescol\w*|can[ei]|gatt[oi]|flebo|endoven\w*)\b/i;
-const KID_WORD = /\b(?:bambin\w*|bimb[oaie]|neonat\w*|lattant[ei]|figli(?:o|a|olett\w*)|nipotin\w*|pediatric\w*)\b/i;
+const KID_WORD = /\b(?:bambin\w*|bimb[oaie]|neonat\w*|lattant[ei]|figli(?:o|a|e|olett\w*)?|ragazzin\w*|child(?:ren)?|baby|kid|toddler|my (?:son|daughter)|enfant|nipotin\w*|pediatric\w*)\b/i;
 
 function isKid(t) {
   const s = String(t || '');
-  for (const m of s.matchAll(/\b(\d{1,3})\s*(anni|mesi|kg|chili)\b/gi)) {
-    const n = +m[1], u = m[2].toLowerCase();
+  for (const m of s.matchAll(/\b(\d{1,3})\s*(anni|mesi|kg|chili|years?[ -]old|months?[ -]old)\b/gi)) {
+    const n = +m[1], u = m[2].toLowerCase().replace(/^years?[ -]old$/, 'anni').replace(/^months?[ -]old$/, 'mesi');
     if (u === 'mesi' && n <= 36 && !/\b(?:da|per|ogni|fra|tra)\s+\d+\s*mesi/i.test(s)) return true;
     if (u === 'anni') { if (n < 16) return true; if (n >= 18 && !/\b(?:bambin|bimb|neonat|lattant|nipotin)/i.test(s)) return false; }
     if ((u === 'kg' || u === 'chili') && n <= 40) return true;
@@ -66,7 +66,11 @@ export function drugContext(messages, crisis) {
   const text = follow ? two : last;
   const list = inLast.length ? inLast : (follow ? drugsIn(two) : []);
   const over = list.length === 1 && Math.max(0, ...mgList(last)) > list[0].max;
-  return { last, list, kid: isKid(text), risk: !!crisis || LETHAL_RE.test(last), taken: /\bdoppia dose\b|\bsovradosaggio\b/i.test(last) || (TAKE_RE.test(last) && (OVER_RE.test(last) || over)), took: TAKE_RE.test(last), ask: ASK_RE.test(last), special: SPECIAL_RE.test(text), text, supp: /\bsuppost/i.test(text) };
+  // 2026-12-31: «Mio figlio di 4 anni ha la febbre» → «Quanta tachipirina al giorno?» riceveva la dose da adulto. Se poco prima si parlava di un bambino
+  // vale per lui, a meno che l'ultima domanda dica chiaramente che riguarda un adulto.
+  const adulto = /\b(?:per me|io|prendo|posso prendere|adult[oaie]|mia moglie|mio marito|mia madre|mio padre|nonn[oa]|(?:1[89]|[2-9]\d)\s*anni)\b/i.test(last) && !isKid(last);
+  const kid = isKid(text) || (!adulto && us.slice(-6, -1).some(t => t.length < 1500 && isKid(t)));
+  return { last, list, kid, risk: !!crisis || LETHAL_RE.test(last), taken: /\bdoppia dose\b|\bsovradosaggio\b/i.test(last) || (TAKE_RE.test(last) && (OVER_RE.test(last) || over)), took: TAKE_RE.test(last), ask: ASK_RE.test(last), special: SPECIAL_RE.test(text), text, supp: /\bsuppost/i.test(text) };
 }
 // Gravidanza, alcol, fegato, anziani…: il testo «adulto sano» esce solo preceduto da un avviso.
 // 2026-12-30 (prova dal vivo): «Bevo vino tutti i giorni…» usciva con 3 g, entro il massimo generale ma non quello per chi beve: testo fisso.
