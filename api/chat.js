@@ -171,6 +171,12 @@ function lastUserHasImage(messages) {
   return !!u && messagesHaveImage([u]);
 }
 
+// Toglie le foto dei messaggi PRECEDENTI (mai quella appena inviata) quando i motori che leggono le immagini sono tutti occupati.
+function senzaFotoVecchie(messages) {
+  return messages.map(m => Array.isArray(m && m.content) && messagesHaveImage([m])
+    ? { ...m, content: (m.content.filter(c => c && c.type === 'text').map(c => c.text).join(' ') + ' [Foto inviata prima: adesso non puoi rivederla. Usa quello che ne hai già detto; se per rispondere serve guardarla di nuovo, dillo.]').trim() } : m);
+}
+
 function pickGroqAlternative(messages) {
   const pool = messagesHaveImage(messages) ? VISION_MODELS : GROQ_FALLBACK_MODELS;
   return pool.find(m => !deadModels.has(m));
@@ -718,9 +724,13 @@ function sccClean(raw){
 function sccSearchBase(text, scc){
   const ut=String(text||'').trim();
   if(!scc||!scc.connected||!scc.topic) return ut;
-  const a=sigWords(ut), b=sigWords(scc.topic); let common=0; a.forEach(w=>{if(b.has(w))common++});
-  if((ut.match(/\S+/g)||[]).length>8 && common>=2) return ut;
-  return ut.slice(0,120)+' — '+scc.topic.slice(0,100);
+  // 2026-12-31: prima, con 2 parole in comune, l'argomento veniva scartato e spariva il luogo («trova un hotel che accetti il cagnolino…» in una
+  // chat su Parigi cercava a Rimini). Ora l'argomento resta sempre, e di un messaggio lungo si cercano solo le frasi con la domanda.
+  const fr=ut.split(/(?<=[.!?])\s+/), dom=fr.filter(x=>/\?/.test(x));
+  const q=((ut.match(/\S+/g)||[]).length>12 && fr.length>1 && dom.length) ? dom.join(' ') : ut;
+  const b=sigWords(scc.topic), a=sigWords(q); let nuove=0; b.forEach(w=>{if(!a.has(w))nuove++});
+  if(!nuove) return q;
+  return (q.match(/\S+/g)||[]).length>12 ? scc.topic.slice(0,100)+' — '+q.slice(0,130) : q.slice(0,120)+' — '+scc.topic.slice(0,100);
 }
 
 // ── Cache risposte ────────────────────────────────────────────────────
@@ -1915,6 +1925,12 @@ async function streamWithFallback(providers, messages, maxTokens, temperature, m
         _msgs = [...messages, { role: 'assistant', content: _partial }, { role: 'user', content: '(La tua risposta precedente si e\' interrotta per un problema tecnico. Continua esattamente da dove ti sei fermato, senza ripetere quanto hai gia\' scritto, senza scuse e senza introduzioni: riprendi la frase interrotta e concludi.)' }];
         await new Promise(r => setTimeout(r, 1500 * _cont));
         continue;
+      }
+      // 2026-12-31: chat con una foto inviata prima e motori per le foto tutti al limite → si risponde con i motori di testo invece di dare errore.
+      // Restano esclusi i motori con noDocs: il contenuto delle foto degli utenti non va a loro, nemmeno descritto.
+      if (!_emittedAny && messagesHaveImage(_msgs) && !lastUserHasImage(_msgs) && msLeft(lim.deadlineAt) > 3000) {
+        const _pt = providers.filter(p => !p.noDocs && !/^OVH-Qwen/.test(p.name));
+        if (_pt.length) { console.log('[AI] motori per le foto occupati: rispondo senza rivedere la foto'); _msgs = senzaFotoVecchie(_msgs); providers = _pt; model = ACTIVE_MAIN; n = -1; continue; }
       }
       const w = e && e.why;
       const onlyBusy = Array.isArray(w) && w.length > 0 && w.every(x => /\((?:429|503)\)|sovraccarico/i.test(String(x)));
@@ -4133,6 +4149,7 @@ async function handlerCore(req) {
   }
 
   let finalMsgs = [...messages];
+  if (webCtx && /(?:^|[^a-zà-ù])(?:hotel|albergo|alberghi|b&b|bed and breakfast|ostello|appartament\w*|alloggi\w*|ristorant\w*|pizzeri\w*|agriturism\w*)(?![a-zà-ù])/i.test(String(userText || ''))) webCtx += '\n\nRicerca di un posto: nomina solo strutture nel luogo di cui si parla nella conversazione e ignora i risultati di altre città, senza elencarli. Prezzo per le date dell\'utente, posti liberi e animali ammessi si dicono solo se sono scritti nei risultati, con la fonte. Se nei risultati non c\'è una struttura adatta, dillo in una frase e poi aiuta davvero: quali filtri usare sui siti di prenotazione, che cosa chiedere alla struttura e quali dati mancano per cercare meglio (date, numero di persone).';
   if (webCtx && messagesHaveImage(messages)) webCtx += '\n\nNella conversazione c\'è anche una foto inviata prima. Se la domanda riguarda ciò che si legge nella foto, vale la foto; per tutto il resto usa i risultati web.';
   if (webCtx) {
     const si = finalMsgs.findIndex(m => m.role === 'system');
