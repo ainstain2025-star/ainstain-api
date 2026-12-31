@@ -41,13 +41,15 @@ const DELICATO_RE = /mi ha (?:lasciat|tradit)|lutto|mi sento (?:sol|giù|vuot)|d
 const CONTO_RE = /(?=[\s\S]*\d)(?:\b(?:rata|mutuo|sconto|interess[ei]|percentuale|quanto pago|calcola)\b|\d\s?%)/i;
 
 // ── 3. STRUMENTI ── gli stessi di chat.js
-const chiaveWeb = () => process.env.TAVILY_API_KEY || 'KEYLESS';
-async function esegui(nome, arg) {
-  if (nome === 'meteo') return await C.weatherOne(arg.split(',')[0]) || await C.tavilySearch('meteo ' + arg, chiaveWeb());
+// economia: come chat.js oltre il tetto giornaliero (fonti senza chiave e Serper, niente Tavily). Serve ai giri di prova, per confrontare le due chat ad armi pari.
+async function esegui(nome, arg, economia) {
+  const chiaveWeb = () => economia ? 'KEYLESS' : (process.env.TAVILY_API_KEY || 'KEYLESS'), cerca = q => C.tavilySearch(q, chiaveWeb(), undefined, { serperOnCap: true });
+  if (nome === 'meteo') return await C.weatherOne(arg.split(',')[0]) || await cerca('meteo ' + arg);
   if (nome === 'calcola') return arg + ' = ' + C.fmtCalc(C.calcEval(itExpr(arg))).replace('.', ',');
   if (nome === 'leggi_pagina') { const u = C.userUrlsOf(arg); return u.length ? await C.readUserUrls(u.slice(0, 1), chiaveWeb()) : ''; } // userUrlsOf scarta indirizzi interni
-  if (nome === 'prezzi') { const o = await C.serperOffers(arg, process.env.SERPER_API_KEY); return offersBlock(o) || await C.tavilySearch('prezzo ' + arg, chiaveWeb()); }
-  return await C.tavilySearch(arg, chiaveWeb());
+  if (nome === 'prezzi') { const o = await C.serperOffers(arg, process.env.SERPER_API_KEY); if (o.filter(x => x.known).length >= 2) return offersBlock(o); // solo venditori esterni o sconosciuti: servono anche i prezzi ufficiali (PS5 a 999 euro invece di 649,99, prova del 31/12)
+    return [await cerca('prezzo ufficiale ' + arg + ' Italia').catch(() => ''), offersBlock(o) && offersBlock(o) + '\nAttenzione: sono quasi tutti venditori esterni, spesso più cari. Dai prima il prezzo del produttore o dei negozi conosciuti.'].filter(Boolean).join('\n\n'); }
+  return await cerca(arg);
 }
 
 export default async function handler(req) {
@@ -84,7 +86,7 @@ export default async function handler(req) {
     const out = C.makeOut(C.outMode(messages, null), messages, null, filtro);
     try {
       const r = await ciclo({
-        sistema, storia, motori: motori(messages, delicato), soloTesto: C.messagesHaveImage(messages) ? { motori: motori(messages, delicato, true).filter(m => !m.noDocs), storia: storia.map(m => ({ ...m, content: textOf(m.content) + (Array.isArray(m.content) ? ' [qui c\'era una foto: vale ciò che ne è stato detto dopo]' : '') })) } : null, esegui: async (n, a) => { const t = await esegui(n, a); if (t && n !== 'calcola') fonti += '\n' + t; return t; }, chiama,
+        sistema, storia, motori: motori(messages, delicato), soloTesto: C.messagesHaveImage(messages) ? { motori: motori(messages, delicato, true).filter(m => !m.noDocs), storia: storia.map(m => ({ ...m, content: textOf(m.content) + (Array.isArray(m.content) ? ' [qui c\'era una foto: vale ciò che ne è stato detto dopo]' : '') })) } : null, esegui: async (n, a) => { const t = await esegui(n, a, body.economia === true); if (t && n !== 'calcola') fonti += '\n' + t; return t; }, chiama,
         onTesto: t => out.push(t), onPasso: p => send({ type: 'meta', webSearchUsed: p.some(x => x.nome !== 'calcola'), passo: p }),
         scade: t0 + (pericolo ? 25000 : 52000), ripiego: () => !pericolo && kwWeb(ultimo) ? ultimo.slice(0, 200) : null, info,
         obbliga: !pericolo && !C.messagesHaveImage(messages) && (isNewsQuestion(ultimo) || CONTO_RE.test(ultimo)), // cronaca: prima si cerca, sempre
