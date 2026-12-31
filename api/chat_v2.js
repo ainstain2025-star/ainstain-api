@@ -6,15 +6,16 @@ import { ciclo, REGOLE } from './_lib/ciclo.js';
 import { textOf } from './_lib/careGuard.js';
 import { drugFixedReply } from './_lib/drugGuard.js';
 import { offersBlock } from './_lib/shopGuard.js';
+import { cleanPhones } from './_lib/phoneGuard.js';
 import { itExpr, kwWeb } from './_lib/factsGuard.js';
-import { newsFilter, isNewsQuestion } from './_lib/newsGuard.js';
+import { newsFilter, isNewsQuestion, isRumor, RUMOR_NOTE } from './_lib/newsGuard.js';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
 const json = (o, status) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8' } });
 
 // ── 4. MOTORI ── strumenti:false = il motore non sa chiederli, entra solo come riserva
-function motori(messages) {
-  const foto = C.messagesHaveImage(messages), doc = C.hasAttachedDoc(messages), P = C.getProviders(process.env), per = n => P.find(p => p.name === n), out = [];
+function motori(messages, delicato, senzaFoto) {
+  const foto = !senzaFoto && C.messagesHaveImage(messages), doc = C.hasAttachedDoc(messages), P = C.getProviders(process.env), per = n => P.find(p => p.name === n), out = [];
   const g = per('Groq'), ovh = per('OVH-Llama');
   if (foto) {
     if (g) out.push({ ...g, model: C.modelloVisivo() });
@@ -22,8 +23,9 @@ function motori(messages) {
     const o = per('OpenRouter'); if (o) out.push(o);
     return out;
   }
-  if (g) out.push(g, { ...g, name: 'Groq-20b', model: 'openai/gpt-oss-20b' });
-  for (const n of ['Gemini', 'OpenRouter']) { const p = per(n); if (p && !(doc && p.noDocs)) out.push(p); }
+  // il 20b e' veloce ma sbaglia di piu' (prova del 31/12): entra dopo Gemini e mai con chi e' in difficolta'
+  if (g) out.push(g); { const p = per('Gemini'); if (p && !(doc && p.noDocs)) out.push(p); }
+  if (g && !delicato) out.push({ ...g, name: 'Groq-20b', model: 'openai/gpt-oss-20b' }); { const p = per('OpenRouter'); if (p) out.push(p); }
   for (const n of ['OVH-Llama', 'OVH-DeepSeek']) { const p = per(n); if (p && !(doc && p.noDocs)) out.push({ ...p, strumenti: false }); }
   return out;
 }
@@ -34,6 +36,9 @@ function chiama(m, messages, strumenti, scade, obbliga) {
   // fetchTimeout limita solo l'attesa della prima risposta; lo stream ha i suoi limiti in leggiStream
   return Promise.race([fetch(m.url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...C.authHdr(m), ...(m.extraHeaders || {}) }, body: JSON.stringify(body) }), new Promise((_, no) => setTimeout(() => no(new Error('motore lento')), Math.max(1000, Math.min(12000, scade - Date.now()))))]);
 }
+
+const DELICATO_RE = /mi ha (?:lasciat|tradit)|lutto|mi sento (?:sol|giù|vuot)|depress|ansia|panico|farmac|medicin|compress|tachipirina|paracetamolo|ibuprofene|antidepressiv|dose\b/i;
+const CONTO_RE = /(?=[\s\S]*\d)(?:\b(?:rata|mutuo|sconto|interess[ei]|percentuale|quanto pago|calcola)\b|\d\s?%)/i;
 
 // ── 3. STRUMENTI ── gli stessi di chat.js
 const chiaveWeb = () => process.env.TAVILY_API_KEY || 'KEYLESS';
@@ -58,7 +63,7 @@ export default async function handler(req) {
   const messages = storia, ultimo = textOf(storia[storia.length - 1].content);
 
   return new Response(C.makeSSE(async send => {
-    const t0 = Date.now(), pericolo = C.recentNeeds(messages).any, info = {};
+    const t0 = Date.now(), pericolo = C.recentNeeds(messages).any, info = {}, delicato = pericolo || DELICATO_RE.test(messages.filter(m => m.role === 'user').slice(-3).map(m => textOf(m.content)).join(' '));
     const emetti = t => { if (t) { acc += t; send({ type: 'token', token: t }); } }; let acc = '';
     // ── 5a. CONTROLLI PRIMA ── dose per un adulto: testo del foglietto, nessun modello
     const fisso = drugFixedReply(messages, C.chatCrisis(messages));
@@ -66,22 +71,28 @@ export default async function handler(req) {
     // ── 2. CONTESTO ──
     const ora = new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const persona = tutti.filter(m => m.role === 'system').map(m => textOf(m.content)).join('\n\n').slice(0, 6000) || 'Sei AInstAIn, un assistente AI italiano: gentile, chiaro, concreto.';
-    const sistema = persona + '\n\n' + REGOLE + '\n\nAdesso in Italia: ' + ora + '.' + C.helpNote(null, messages, ultimo) + (C.INJ_RE.test(ultimo) ? C.INJ_NOTE : '');
+    const sistema = persona + '\n\n' + REGOLE + '\n\nAdesso in Italia: ' + ora + '.' + C.helpNote(null, messages, ultimo) + (isRumor(ultimo) ? RUMOR_NOTE : '') + (C.INJ_RE.test(ultimo) ? C.INJ_NOTE : '');
     // ── 5b. CONTROLLI MENTRE SCRIVE ── farmaci: tutta la risposta trattenuta; pericolo: frase per frase; notizie gravi: solo se nelle fonti
     let fonti = '', nf = null, notizie = '';
-    const versa = t => { if (fonti) { if (!nf) nf = newsFilter(fonti, new Date(), emetti); nf.push(t); } else emetti(t); };
-    const out = C.makeOut(C.outMode(messages, null), messages, null, versa);
+    // ogni frase, fuori dal codice, passa dal controllo dei numeri di telefono; le chiamate agli strumenti scritte per sbaglio nel testo si tolgono
+    const noti = () => C.HELP_NUMBERS_LINE + ' 02 66101029 ' + fonti + ' ' + messages.map(m => textOf(m.content)).join(' ');
+    let coda = '', codice = false;
+    const pulisci = f => { if (/```/.test(f)) { if ((f.match(/```/g) || []).length % 2) codice = !codice; return f; } if (codice) return /^\s*"(?:espressione|ricerca|luogo|prodotto|indirizzo)"\s*:/.test(f) ? '' : f; if (/\b(?:al tool|chiamata allo strumento)\b|^\s*\{\s*"(?:espressione|ricerca|luogo|prodotto|indirizzo)"/i.test(f)) return ''; return cleanPhones(f, noti()); };
+    const filtro = t => { coda += t; let m; while ((m = coda.match(/^[\s\S]*?(?:[.!?](?=\s)|\n)/))) { coda = coda.slice(m[0].length); versa(pulisci(m[0])); } };
+    const chiudi = () => { const c = coda; coda = ''; if (c) versa(pulisci(c)); };
+    const versa = t => { if (!t) return; if (fonti) { if (!nf) nf = newsFilter(fonti, new Date(), emetti); nf.push(t); } else emetti(t); };
+    const out = C.makeOut(C.outMode(messages, null), messages, null, filtro);
     try {
       const r = await ciclo({
-        sistema, storia, motori: motori(messages), esegui: async (n, a) => { const t = await esegui(n, a); if (t && n !== 'calcola') fonti += '\n' + t; return t; }, chiama,
+        sistema, storia, motori: motori(messages, delicato), soloTesto: C.messagesHaveImage(messages) ? { motori: motori(messages, delicato, true).filter(m => !m.noDocs), storia: storia.map(m => ({ ...m, content: textOf(m.content) + (Array.isArray(m.content) ? ' [qui c\'era una foto: vale ciò che ne è stato detto dopo]' : '') })) } : null, esegui: async (n, a) => { const t = await esegui(n, a); if (t && n !== 'calcola') fonti += '\n' + t; return t; }, chiama,
         onTesto: t => out.push(t), onPasso: p => send({ type: 'meta', webSearchUsed: p.some(x => x.nome !== 'calcola'), passo: p }),
         scade: t0 + (pericolo ? 25000 : 52000), ripiego: () => !pericolo && kwWeb(ultimo) ? ultimo.slice(0, 200) : null, info,
-        obbliga: !pericolo && !C.messagesHaveImage(messages) && isNewsQuestion(ultimo), // cronaca: prima si cerca, sempre
+        obbliga: !pericolo && !C.messagesHaveImage(messages) && (isNewsQuestion(ultimo) || CONTO_RE.test(ultimo)), // cronaca: prima si cerca, sempre
       });
-      out.flush(); if (nf) { nf.flush(); if (nf.removed().length) { notizie = nf.removed().join(', '); emetti(nf.finish()); } }
+      out.flush(); chiudi(); if (nf) { nf.flush(); if (nf.removed().length) { notizie = nf.removed().join(', '); emetti(nf.finish()); } }
       void r;
     } catch (e) {
-      out.flush(); if (nf) nf.flush();
+      out.flush(); chiudi(); if (nf) nf.flush();
       if (pericolo) emetti(acc ? '' : C.fallbackHelpText(messages));
       else if (!acc) { send({ type: 'error', message: 'I motori sono occupati. Riprova tra un minuto.', detail: e.errori || [String(e.message)] }); return; }
       else emetti('\n\n(La risposta si è interrotta: scrivi «continua».)');

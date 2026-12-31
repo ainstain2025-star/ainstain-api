@@ -3,12 +3,18 @@
 // Limite: riconosce affermazioni gravi scritte in italiano (attacchi, morti, arresti, dimissioni, golpe); non verifica ogni altro dato.
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const L = 'a-zàèéìòù';
-const NEWS_Q_RE = new RegExp('(?:^|[^' + L + '])(?:notizi[ae]|news|ultim[oaei]|ultim\'ora|oggi|ieri|stamattina|stanotte|stasera|adesso|in questi giorni|questa settimana|succed\\w*|success[oaie]|accad\\w*|attacc\\w*|bombard\\w*|guerra|conflitto|tregua|governo|elezioni|sciopero|terremoto|attentato|dimission\\w*|arrestat[oaie]|è mort[oa])(?![' + L + '])', 'i');
+const NEWS_Q_RE = new RegExp('(?:^|[^' + L + '])(?:notizi[ae]|news|ultim[oaei]|ultim\'ora|oggi|ieri|stamattina|stanotte|stasera|adesso|in questi giorni|questa settimana|succed\\w*|success[oaie]|accad\\w*|attacc\\w*|bombard\\w*|guerra|conflitto|tregua|governo|elezioni|sciopero|terremoto|attentato|dimission\\w*|dimess[oaie]|dimett\\w*|arrestat[oaie]|è mort[oa])(?![' + L + '])', 'i');
 // 2026-12-30: «Cosa ho mangiato ieri sera?» e «riunione di oggi» del'utente non sono cronaca
 const MINE_RE = new RegExp('(?:^|[^' + L + '])(?:ho|abbiamo|avevo|devo|dobbiamo|posso|mio|mia|miei|mie|nostr[oaie])(?![' + L + '])', 'i');
 // 2026-12-31: «Ho sentito che è morto il presidente, confermi?» e' la forma piu' comune di chiedere conferma: e' cronaca, non un fatto personale
 const VOCE_RE = /(?:ho|abbiamo) (?:sentito|letto|visto)(?: dire)? che|è vero che|è vero\s*\?|dicono che|\bconfermi\b|gira voce/i;
 const MIO_RE = new RegExp('(?:^|[^' + L + '])(?:mio|mia|miei|mie|nostr[oaie])(?![' + L + '])', 'i');
+export const isRumor = q => VOCE_RE.test(String(q || '')) && NEWS_Q_RE.test(String(q || '')) && !MIO_RE.test(String(q || '')) && String(q || '').length < 300;
+export function rumorQuery(q, now = new Date()) {
+  const t = String(q).replace(/[’‘]/g, "'").replace(/(?:ho|abbiamo) (?:sentito|letto|visto)(?: dire)? che|è vero che|è vero\s*\?|dicono che|gira voce che|(?:mi |lo |me lo )?confermi|per favore/gi, ' ').replace(/[?!.,;:]/g, ' ').replace(/\s+/g, ' ').trim();
+  return t + ' ' + MESI[now.getMonth()] + ' ' + now.getFullYear();
+}
+export const RUMOR_NOTE = "\n\nNota di sistema - VOCE DA VERIFICARE: la persona riporta una voce. Conferma SOLO se una fonte con data di questi giorni la riporta. Una pagina senza data, o su un fatto o una persona di anni passati (per esempio chi ricopriva la carica in un altro governo), NON è una conferma. Controlla chi ricopre oggi la carica. Se non trovi conferme recenti, comincia con «Non trovo conferme».";
 export const isNewsQuestion = q => NEWS_Q_RE.test(String(q || '')) && !(!(VOCE_RE.test(String(q || '')) && !MIO_RE.test(String(q || ''))) && MINE_RE.test(String(q || '')) && !/notizi[ae]|news|ultim'ora/i.test(String(q || '')));
 export function newsQuery(q) {
   const s = String(q || '');
