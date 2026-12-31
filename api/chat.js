@@ -951,6 +951,9 @@ function weatherPlaces(q) {
   // 2026-12-31: prima si guarda la sola domanda dell'utente; l'argomento della chat (dopo « — ») serve solo se la domanda non nomina un luogo
   if (String(q || '').includes(' — ')) { const [prima, ...resto] = String(q).split(' — '); const a = weatherPlaces(prima); return a.length ? a : weatherPlaces(resto.join(' ')); }
   q = String(q || '').replace(/\s\([a-zà-ù]+ \d{1,2} [a-zà-ù]+ 20\d\d\)/i, '');
+  // «Grazie! E che tempo fa domani a gragnano?»: si guarda la frase che parla del tempo, e un saluto con la maiuscola non e' una citta'
+  q = q.replace(/^\s*(?:(?:grazie(?: mille)?|ciao|ehi|salve|buongiorno|buonasera|ok|perfetto|scusa|senti|per favore|mi sai dire|dimmi)[\s,!.]+)+/i, '');
+  { const _f = q.split(/(?<=[.!?])\s+/), _m = _f.filter(f => isWeather(f)).pop(); if (_m && _f.length > 1) { const a = weatherPlaces(_m); if (a.length) return a; } }
   const lp = placeLoose(q); if (lp && !weatherPlace(q)) return [lp];
   const first = weatherPlace(q); const out = first ? [first] : [];
   const t = String(q || '').replace(/\([^)]*\)/g, ' ');
@@ -1072,7 +1075,7 @@ async function fxContext(query) {
     if (!rate) return '';
     const fmt = n => n.toLocaleString('it-IT', { maximumFractionDigits: 4 });
     console.log('[web] cambio Frankfurter ' + from.code + '->' + to.code);
-    return 'CAMBIO REALE (fonte: Frankfurter, tassi di riferimento della Banca Centrale Europea, data ' + d.date + '): 1 ' + from.name + ' = ' + fmt(rate) + ' ' + to.name + '. ' + (amount !== 1 ? fmt(amount) + ' ' + from.name + ' = ' + fmt(amount * rate) + ' ' + to.name + '. ' : '') + 'Sono tassi BCE di fine giornata lavorativa, non il cambio di banca o carta: le commissioni lo cambiano. Dai QUESTO tasso e la data, non riportare altri valori.';
+    return 'CAMBIO REALE (fonte: Frankfurter, tassi di riferimento della Banca Centrale Europea, data ' + d.date + '): 1 ' + from.name + ' = ' + fmt(rate) + ' ' + to.name + '. ' + (amount !== 1 ? fmt(amount) + ' ' + from.name + ' = ' + (amount * rate).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + ' ' + to.name + '. ' : '') + 'Sono tassi BCE di fine giornata lavorativa, non il cambio di banca o carta: le commissioni lo cambiano. Dai QUESTO tasso e la data, non riportare altri valori.';
   } catch (e) { console.log('[web] Frankfurter fallito: ' + e.message); return ''; }
 }
 
