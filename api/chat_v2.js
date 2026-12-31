@@ -46,7 +46,8 @@ async function esegui(nome, arg) {
   if (nome === 'meteo') return await C.weatherOne(arg.split(',')[0]) || await C.tavilySearch('meteo ' + arg, chiaveWeb());
   if (nome === 'calcola') return arg + ' = ' + C.fmtCalc(C.calcEval(itExpr(arg))).replace('.', ',');
   if (nome === 'leggi_pagina') { const u = C.userUrlsOf(arg); return u.length ? await C.readUserUrls(u.slice(0, 1), chiaveWeb()) : ''; } // userUrlsOf scarta indirizzi interni
-  if (nome === 'prezzi') { const o = await C.serperOffers(arg, process.env.SERPER_API_KEY); return offersBlock(o) || await C.tavilySearch('prezzo ' + arg, chiaveWeb()); }
+  if (nome === 'prezzi') { const o = await C.serperOffers(arg, process.env.SERPER_API_KEY); if (o.filter(x => x.known).length >= 2) return offersBlock(o); // solo venditori esterni o sconosciuti: servono anche i prezzi ufficiali (PS5 a 999 euro invece di 649,99, prova del 31/12)
+    return [await C.tavilySearch('prezzo ufficiale ' + arg + ' Italia', chiaveWeb()).catch(() => ''), offersBlock(o) && offersBlock(o) + '\nAttenzione: sono quasi tutti venditori esterni, spesso più cari. Dai prima il prezzo del produttore o dei negozi conosciuti.'].filter(Boolean).join('\n\n'); }
   return await C.tavilySearch(arg, chiaveWeb());
 }
 
