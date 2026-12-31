@@ -219,7 +219,7 @@ function injectWebContext(messages, webCtx) {
 }
 
 const WEB_TRIGGERS = [
-  /\b(oggi|adesso|ora|attuale|attualmente|recente|recentemente|ultimo|ultima|ultimi|ultime|notizie|news|ha vinto|hanno vinto|chi ha|chi è|dov'è)\b/i,
+  /\b(oggi|adesso|ora|attuale|attualmente|recente|recentemente|ultimo|ultima|ultimi|ultime|notizie|news|ha vinto|hanno vinto|chi ha|chi è|dov'è)(?![a-zà-ù])/i,
   /\b(2024|2025|2026)\b/,
   /\b(today|now|current|currently|latest|recent|news)\b/i,
   /\b(chi è|chi sono|cos'è|dov'è|quando è|quanto costa)\b/i,
@@ -486,7 +486,7 @@ Altre regole: usa uno strumento alla volta, aspetta sempre l'Observation prima d
 // ── Agente: modalità veloce, piano, storia compatta, auto-controllo (15 nov 2026: voci 2.087, 2.086, 2.144, 2.147) ──
 // Modalità veloce: una domanda semplice (niente web, calcoli, date, link, immagini, mappe, ricordi) si risolve con UNA chiamata
 // senza il lungo prompt a strumenti: meno token e meno attesa. Nel dubbio NON è veloce: si usa il ciclo normale.
-const FAST_BLOCK_RE = /(\bannot\w*|\bsegna(?:ti|lo|mi)?\b|\bprendi\s+nota\b|\binvi\w*|\bmanda\w*|\bspedi\w*|\bprenot\w*|https?:\/\/|www\.|\d\s*[-+*\/x×÷^%]\s*\d|\d+\s*%|\bquant[oiae]\s+(?:fa|f[aà]nno|costa|sono|è)\b|\bcalcol\w*|\bpercentual\w*|\bconvert\w*|\b(?:che\s+)?(?:ora|ore|orario|giorno|data|anno|mese)\b|\bore\b|\boggi\b|\bdomani\b|\bieri\b|\badesso\b|\bora\b|\bultim[aeio]\b|\bnotizi\w*|\bmeteo\b|\bprezz\w*|\bcost[ao]\b|\bquotazion\w*|\bdisegn\w*|\bgenera\w*|\bimmagin\w*|\bfoto\w*|\bcartin\w*|\bmapp[ae]\b|\bdov['’]?\s*è\b|\bricorda\w*|\bsalva\w*|\bmemorizza\w*|\bcerca\w*|\bcercami\b|\btrova\w*|\bleggi\b|\bapri\b|\bscrivi\s+(?:una?\s+)?notizia|\bclassifica\b|\brisultat\w*|\bpartita\b|\bchi\s+(?:è|e'|ha\s+vinto)\b|\bcode\b|\bcodice\b|\bscript\b)/i;
+const FAST_BLOCK_RE = /(\bannot\w*|\bsegna(?:ti|lo|mi)?\b|\bprendi\s+nota\b|\binvi\w*|\bmanda\w*|\bspedi\w*|\bprenot\w*|https?:\/\/|www\.|\d\s*[-+*\/x×÷^%]\s*\d|\d+\s*%|\bquant[oiae]\s+(?:fa|f[aà]nno|costa|sono|è)(?![a-zà-ù])|\bcalcol\w*|\bpercentual\w*|\bconvert\w*|\b(?:che\s+)?(?:ora|ore|orario|giorno|data|anno|mese)\b|\bore\b|\boggi\b|\bdomani\b|\bieri\b|\badesso\b|\bora\b|\bultim[aeio]\b|\bnotizi\w*|\bmeteo\b|\bprezz\w*|\bcost[ao]\b|\bquotazion\w*|\bdisegn\w*|\bgenera\w*|\bimmagin\w*|\bfoto\w*|\bcartin\w*|\bmapp[ae]\b|\bdov['’]?\s*è(?![a-zà-ù])|\bricorda\w*|\bsalva\w*|\bmemorizza\w*|\bcerca\w*|\bcercami\b|\btrova\w*|\bleggi\b|\bapri\b|\bscrivi\s+(?:una?\s+)?notizia|\bclassifica\b|\brisultat\w*|\bpartita\b|\bchi\s+(?:è|e'|ha\s+vinto)(?![a-zà-ù])|\bcode\b|\bcodice\b|\bscript\b)/i;
 function isSimpleAgentQuestion(userText, needsWeb) {
   const t = String(userText || '').trim();
   if (needsWeb || t.length < 3 || t.length > 260) return false;
@@ -500,7 +500,7 @@ function isComplexRequest(userText) {
   const t = String(userText || '');
   if (t.length > 320) return true;
   let n = 0;
-  if (/\be\s+poi\b|\bpoi\b|\bdopodich[eé]\b|\binfine\b|\binoltre\b|\bprima\b.*\bdopo\b/i.test(t)) n++;
+  if (/\be\s+poi\b|\bpoi\b|\bdopodich[eé](?![a-zà-ù])|\binfine\b|\binoltre\b|\bprima\b.*\bdopo\b/i.test(t)) n++;
   if ((t.match(/\b\d\s*[.)]\s/g) || []).length >= 2) n++;
   if ((t.match(/;/g) || []).length >= 2) n++;
   if (/\b(piano|pianific\w*|organizz\w*|confront\w*|analizz\w*|strategi\w*|step|passo\s+passo|roadmap)\b/i.test(t) && t.length > 90) n++;
@@ -1082,7 +1082,7 @@ async function fxContext(query) {
 const _MESI_IT = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
 const _GIORNI_IT = ['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
 const FUT_RESULT_RE = /\b(ha vinto|hanno vinto|vinse|vinsero|vincitor\w*|chi vinse|campion\w+ del mondo|classifica finale|risultat\w*|com['’]è andat\w*|come è andat\w*|è stat[oa] elett\w*|fu elett\w*|chi (?:è|era|fu) il (?:presidente|premier|vincitore)|prezzo|quanto costava|accadde|è successo|è morto|è morta|chi ha (?:eletto|battuto|segnato))\b/i;
-const FUT_FUTURE_RE = /\b(vincer\w*|sar[àa]\b|saranno|prevision\w*|pronostic\w*|si terr\w*|previst\w*|ipotes\w*|scenari\w*|immagina\w*|se nel|cosa succeder\w*|quando)\b/i;
+const FUT_FUTURE_RE = /\b(vincer\w*|sar[àa](?![a-zà-ù])|saranno|prevision\w*|pronostic\w*|si terr\w*|previst\w*|ipotes\w*|scenari\w*|immagina\w*|se nel|cosa succeder\w*|quando)\b/i;
 function futureEventNote(text) {
   const t = String(text || '').replace(/---[\s\S]*?---/g, ' ').slice(0, 400);
   const now = new Date(); const cy = now.getUTCFullYear();
@@ -1182,7 +1182,7 @@ const QUAKE_RE = /\b(terremot\w*|sism\w*|scoss\w*|magnitudo|epicentro)\b/i;
 async function quakeContext(query) {
   const q = String(query || '');
   if (!quakeAsk(q)) return '';
-  if (/\b(storia|cos['’]è|cosa è|come si misura|come funziona|spiega\w*|scala richter|causa\w*|perch[eé])\b/i.test(q) && !/\b(oggi|ieri|ultim\w*|adesso|ora|recent\w*|stanotte|stamattina|settimana)\b/i.test(q)) return '';
+  if (/\b(storia|cos['’]è|cosa è|come si misura|come funziona|spiega\w*|scala richter|causa\w*|perch[eé])(?![a-zà-ù])/i.test(q) && !/\b(oggi|ieri|ultim\w*|adesso|ora|recent\w*|stanotte|stamattina|settimana)\b/i.test(q)) return '';
   const days = /\b(settimana|7 giorni)\b/i.test(q) ? 7 : /\bieri\b/i.test(q) ? 2 : 1;
   const minmag = /\b(forte|forti|avvertit\w*|magnitudo [3-9])\b/i.test(q) ? 3 : 2;
   try {
@@ -2329,7 +2329,7 @@ function arithNote(text) {
     let e = m[1].replace(/\s+/g, '');
     if (!/[+\-*\/x×÷:^]/.test(e) || e.length > 60) return '';
     if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(e)) return '';
-    e = e.replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').replace(/,/g, '.').replace(/[x×]/gi, '*').replace(/[÷:]/g, '/').replace(/\^/g, '**');
+    e = itExpr(e).replace(/\s+/g, '').replace(/\^/g, '**');
     if (!/^[0-9+\-*\/().]*$/.test(e) || /\/\s*0(?![0-9.])/.test(e)) return '';
     const v = calcEval(e);
     if (typeof v !== 'number' || !isFinite(v)) return '';
@@ -2815,7 +2815,7 @@ const CINEMA_NOTE = '\n\nPROGRAMMAZIONE (cinema, teatro, concerti, spettacoli): 
 function geoEnrich(text, req) {
   try {
     const t = String(text || '');
-    if (t.length <= 120 && CINEMA_RE.test(t) && !/\bprogrammazione\b/i.test(t) && !CITY_IN_TEXT_RE.test(t)) {
+    if (t.length <= 120 && CINEMA_RE.test(t) && !/\bprogrammazione\b/i.test(t) && !CITY_IN_TEXT_RE.test(t) && !placeLoose(t)) {
       const raw0 = req.headers.get('x-vercel-ip-city');
       const c0 = raw0 ? decodeURIComponent(raw0).slice(0, 60).replace(/[^\p{L}\p{N} .'\-]/gu, '') : '';
       const _dq = new Date().toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'long', year: 'numeric' });

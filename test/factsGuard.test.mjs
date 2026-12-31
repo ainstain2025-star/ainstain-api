@@ -14,4 +14,6 @@ for(const [q,e] of [['1.234,50*2','1234.50*2'],['20% di 350','((20)/100*(350))']
 const B=/\b(samsung|galaxy|iphone|vespa|xiaomi)\b/i;
 for(const [q,e] of [['differenza tra python 2 e python 3',false],['confronta iphone 17 e galaxy s26',true],['differenza tra articolo 18 e articolo 7',false],['confronta HD9216 e HD9252',true],['meglio tachipirina 500 o 1000',false],['differenza tra 5 e 7',false]]) t('confronto '+q,F.shopCompare(q,B),e);
 for(const [q,e] of [['Grazie! E che tempo fa domani?',true],['mio figlio vuole un cane, che ne pensi',false],['aiutami a trovare: cerca un dentista',true],['mi sento solo',false],['grazie mille',false],['mia moglie ha voluto una casa',false]]) t('vivo '+q,F.liveAsk(q),e);
+for(const [q,e] of [['cinema napoli','Napoli'],['ristoranti a napoli','Napoli'],['ristorante giapponese',''],['farmacia aperta','']]) t('luogo2 '+q,F.placeLoose(q),e);
+for(const [q,e] of [['200 + 10%','((200)*(1+(10)/100))'],['200 - 10%','((200)*(1-(10)/100))'],['20% * 150','((20)/100) * 150'],['sqrt(16)','sqrt(16)']]) t('espr2 '+q,F.itExpr(q),e);
 console.log('factsGuard',ok,'ok',ko,'ko'); process.exit(ko?1:0);

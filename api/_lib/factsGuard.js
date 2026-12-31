@@ -8,11 +8,11 @@ const WX_FORTE = w("meteo|che tempo (?:fa|far[àa]|c['’]è|ci sar[àa])|previs
 const WX_NO = w('quanto tempo|tempo di (?:percorrenza|viaggio|volo|cottura|attesa|consegna|lettura|reazione|guerra|lavorazione|ricarica)|tempo (?:di|per) [a-z]+(?:are|ere|ire)|previsioni (?:del|dello|della|dei|delle|di|sul|sulla|per il|per la|per i)?\\s*(?:pil|vendite?|borsa|mercat[oi]|econom[a-z]*|inflazion[a-z]*|bitcoin|tass[oi]|elezion[a-z]*|fatturat[a-z]*|bilanci[a-z]*|prezz[oi])');
 export const isWeather = q => WX.test(String(q || '')) && (WX_FORTE.test(String(q || '')) || !WX_NO.test(String(q || '')));
 export const weatherOnly = q => WX_FORTE.test(String(q || '')) && !WX_NO.test(String(q || '')) && !/(?:negoz|sciopero|tren[oi]|event[oi]|concert|apert[oi]|volo|voli|partita|mostra|ristorant|cosa fare|dove andare)/i.test(String(q || ''));
-const NON_LUOGO = /^(?:oggi|domani|dopodomani|stasera|stanotte|stamattina|adesso|ora|week|weekend|settimana|mese|quest[aoei]|prossim[aoei]|nei|nel|nella|per|fine|qui|qua|zona|casa|centro|citt[àa]|me|noi|vicino|dell[aeo]|dei|del|sera|mattina|pomeriggio|notte|luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica|giorn[oi]|ore|fa|far[àa]|sar[àa]|previst[oa]|brutto|bello|attuale|aggiornat[oaei]|in|a|di|su|e|il|la|lo|le|i|gli|un|una|che|se|del tempo|tempo|pranzo|cena|piedi|domicilio|tutt[aoei]|poch[ei]|dove|quando|come|per favore|grazie)$/i;
+const NON_LUOGO = /^(?:oggi|domani|dopodomani|stasera|stanotte|stamattina|adesso|ora|week|weekend|settimana|mese|quest[aoei]|prossim[aoei]|nei|nel|nella|per|fine|qui|qua|zona|casa|centro|citt[àa]|me|noi|vicino|dell[aeo]|dei|del|sera|mattina|pomeriggio|notte|luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica|giorn[oi]|ore|fa|far[àa]|sar[àa]|previst[oa]|brutto|bello|attuale|aggiornat[oaei]|in|a|di|su|e|il|la|lo|le|i|gli|un|una|che|se|del tempo|tempo|pranzo|cena|cinese|giapponese|indiano|vegan[oa]|economic[oaie]|apert[oaie]|vicin[oaie]|buon[aoie]|migliori|romantic[oa]|centro|piedi|domicilio|tutt[aoei]|poch[ei]|dove|quando|come|per favore|grazie)$/i;
 // Luogo scritto in minuscolo dopo «meteo…» o in fondo («meteo gragnano domani», «che tempo fa a salerno?»)
 export function placeLoose(q) {
   const t = String(q || '').split(' — ')[0].replace(/[?!.,;:()]/g, ' ').replace(/\s+/g, ' ').trim();
-  const m = /(?:^|\s)(?:meteo|previsioni(?: del tempo)?|tempo (?:fa|far[àa]|c['’]è|ci sar[àa])(?: domani| oggi| dopodomani)?)\s+(?:a |ad |di |per |in |su )?([a-zà-ÿ'’]{3,}(?:\s(?:di|del|della|sul|al)\s[a-zà-ÿ'’]{3,})?)/i.exec(t) || /(?:piover[àa]|nevicher[àa]|piove|nevica)\s+(?:domani |oggi )?(?:a|ad|in|su)\s+([a-zà-ÿ'’]{3,})/i.exec(t) || /\s(?:a|ad)\s+([a-zà-ÿ'’]{4,})(?:\s+(?:domani|oggi|dopodomani|stasera))?$/i.exec(t);
+  const m = /(?:^|\s)(?:meteo|previsioni(?: del tempo)?|tempo (?:fa|far[àa]|c['’]è|ci sar[àa])(?: domani| oggi| dopodomani)?)\s+(?:a |ad |di |per |in |su )?([a-zà-ÿ'’]{3,}(?:\s(?:di|del|della|sul|al)\s[a-zà-ÿ'’]{3,})?)/i.exec(t) || /(?:piover[àa]|nevicher[àa]|piove|nevica)\s+(?:domani |oggi )?(?:a|ad|in|su)\s+([a-zà-ÿ'’]{3,})/i.exec(t) || /^(?:cinema|film al cinema|ristoranti?|pizzeri[ae]|farmaci[ae](?: di turno)?|hotel|alberghi|parcheggi[o]?|supermercati?|palestr[ae]|dentist[ai])\s+(?:a |ad |di |in )?([a-zà-ÿ'’]{4,})(?:\s+(?:oggi|domani|stasera))?$/i.exec(t) || /\s(?:a|ad)\s+([a-zà-ÿ'’]{4,})(?:\s+(?:domani|oggi|dopodomani|stasera))?$/i.exec(t);
   if (!m) return '';
   const p = m[1].trim();
   if (NON_LUOGO.test(p.split(' ')[0])) return '';
@@ -78,7 +78,9 @@ export function nearestYear(day, mon, now = new Date()) { // giorno senza anno: 
 // ── CALCOLI: scrittura italiana → espressione per calcEval (nessun eval) ──
 export function itExpr(s) {
   let e = String(s || '').trim().replace(/[=?]+\s*$/, '').replace(/^\s*(?:quanto fa|calcola|risultato di)\s*:?/i, '');
+  e = e.replace(/pow\(([^(),;]+)[,;]([^(),;]+)\)/gi, '(($1)^($2))');
   const N = '\\d+(?:[.,]\\d+)*';
+  e = e.replace(new RegExp('^\\s*(' + N + ')\\s*([+-])\\s*(' + N + ')\\s*%\\s*$'), '(($1)*(1$2($3)/100))'); // «200 + 10%» = 220
   e = e.replace(new RegExp('(' + N + ')\\s*%\\s*(?:di|of|su)\\s*(' + N + ')', 'gi'), '(($1)/100*($2))').replace(new RegExp('(' + N + ')\\s*%', 'g'), '(($1)/100)');
   e = e.replace(/(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?(?![\d.])/g, m => m.replace(/\./g, '')).replace(/(\d),(\d)/g, '$1.$2');
   e = e.replace(/(\d|\))\s*[x×]\s*(?=[\d(.])/gi, '$1*').replace(/÷|:/g, '/').replace(/√\s*(\d+(?:\.\d+)?)/g, 'sqrt($1)').replace(/√/g, 'sqrt').replace(/radice(?: quadrata)? di\s*\(?(\d+(?:\.\d+)?)\)?/gi, 'sqrt($1)').replace(/€|euro|kg|km/gi, '');
