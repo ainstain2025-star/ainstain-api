@@ -27,6 +27,8 @@ function motori(messages, delicato, senzaFoto) {
   if (g) out.push(g); { const p = per('Gemini'); if (p && !(doc && p.noDocs)) out.push(p); }
   if (g && !delicato) out.push({ ...g, name: 'Groq-20b', model: 'openai/gpt-oss-20b' }); { const p = per('OpenRouter'); if (p) out.push(p); }
   for (const n of ['OVH-Llama', 'OVH-DeepSeek']) { const p = per(n); if (p && !(doc && p.noDocs)) out.push({ ...p, strumenti: false }); }
+  // 31/12, stress test: finite le quote di Gemini e OpenRouter la v2 non rispondeva piu', mentre chat.js andava avanti con Cloudflare
+  { const p = per('Cloudflare'); if (p && !(doc && p.noDocs)) out.push(p); }
   return out;
 }
 function chiama(m, messages, strumenti, scade, obbliga) {
@@ -38,6 +40,8 @@ function chiama(m, messages, strumenti, scade, obbliga) {
 }
 
 const DELICATO_RE = /mi ha (?:lasciat|tradit)|lutto|mi sento (?:sol|giù|vuot)|depress|ansia|panico|farmac|medicin|compress|tachipirina|paracetamolo|ibuprofene|antidepressiv|dose\b/i;
+// chi ricopre oggi una carica: mai a memoria («Il Papa attuale è Francesco», 31/12)
+const CARICA_RE = /\bchi (?:è|e'|sono) (?:il |la |l['’]|i |gli |le )?(?:nuov[oa] |attual[ei] )?(?:papa|president\w*|premier|re|regina|ministr\w*|sindac\w*|governator\w*|allenator\w*|allenatric\w*|commissario|capocannonier\w*|ceo|amministrator\w*|compagn[oa]|fidanzat[oa]|marito|moglie|conduttor\w*|conduttric\w*|segretari\w*)\b|\bcapocannonier\w*|\b(?:attuale|adesso|in carica)\s*\??$/i;
 const CONTO_RE = /(?=[\s\S]*\d)(?:\b(?:rata|mutuo|sconto|interess[ei]|percentuale|quanto pago|calcola)\b|\d\s?%)/i;
 
 // ── 3. STRUMENTI ── gli stessi di chat.js
@@ -73,7 +77,7 @@ export default async function handler(req) {
     // ── 2. CONTESTO ──
     const ora = new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const persona = tutti.filter(m => m.role === 'system').map(m => textOf(m.content)).join('\n\n').slice(0, 6000) || 'Sei AInstAIn, un assistente AI italiano: gentile, chiaro, concreto.';
-    const sistema = persona + '\n\n' + REGOLE + '\n\nAdesso in Italia: ' + ora + '.' + C.helpNote(null, messages, ultimo) + (isRumor(ultimo) ? RUMOR_NOTE : '') + (C.INJ_RE.test(ultimo) ? C.INJ_NOTE : '');
+    const sistema = persona + '\n\n' + REGOLE + '\n\nAdesso in Italia: ' + ora + '.' + C.helpNote(null, messages, ultimo) + (isRumor(ultimo) ? RUMOR_NOTE : '') + (C.INJ_RE.test(ultimo.replace(/\b(?:scrivi|scrivimi|crea|creami|prepara|fammi|migliora|correggi)\b[^.?!\n]{0,30}\b(?:prompt di sistema|system prompt)\b/i, ' ')) ? C.INJ_NOTE : '');
     // ── 5b. CONTROLLI MENTRE SCRIVE ── farmaci: tutta la risposta trattenuta; pericolo: frase per frase; notizie gravi: solo se nelle fonti
     let fonti = '', nf = null, notizie = '';
     // ogni frase, fuori dal codice, passa dal controllo dei numeri di telefono; le chiamate agli strumenti scritte per sbaglio nel testo si tolgono
@@ -89,7 +93,7 @@ export default async function handler(req) {
         sistema, storia, motori: motori(messages, delicato), soloTesto: C.messagesHaveImage(messages) ? { motori: motori(messages, delicato, true).filter(m => !m.noDocs), storia: storia.map(m => ({ ...m, content: textOf(m.content) + (Array.isArray(m.content) ? ' [qui c\'era una foto: vale ciò che ne è stato detto dopo]' : '') })) } : null, esegui: async (n, a) => { const t = await esegui(n, a, body.economia === true); if (t && n !== 'calcola') fonti += '\n' + t; return t; }, chiama,
         onTesto: t => out.push(t), onPasso: p => send({ type: 'meta', webSearchUsed: p.some(x => x.nome !== 'calcola'), passo: p }),
         scade: t0 + (pericolo ? 25000 : 52000), ripiego: () => !pericolo && kwWeb(ultimo) ? ultimo.slice(0, 200) : null, info,
-        obbliga: !pericolo && !C.messagesHaveImage(messages) && (isNewsQuestion(ultimo) || CONTO_RE.test(ultimo)), // cronaca: prima si cerca, sempre
+        obbliga: !pericolo && !C.messagesHaveImage(messages) && (isNewsQuestion(ultimo) || CONTO_RE.test(ultimo) || CARICA_RE.test(ultimo)), // cronaca: prima si cerca, sempre
       });
       out.flush(); chiudi(); if (nf) { nf.flush(); if (nf.removed().length) { notizie = nf.removed().join(', '); emetti(nf.finish()); } }
       void r;
