@@ -163,6 +163,13 @@ function messagesHaveImage(messages) {
     Array.isArray(m?.content) && m.content.some(part => part && part.type === 'image_url'));
 }
 
+// 2026-12-31: true solo se la foto e' nell'ULTIMO messaggio. Prima bastava una foto inviata all'inizio della chat per spegnere la ricerca web
+// in tutte le domande dopo («quanto dista l'hotel da Orly?» → «usa Google Maps», oppure linee e quartieri inventati).
+function lastUserHasImage(messages) {
+  const u = Array.isArray(messages) ? [...messages].reverse().find(m => m && m.role === 'user') : null;
+  return !!u && messagesHaveImage([u]);
+}
+
 function pickGroqAlternative(messages) {
   const pool = messagesHaveImage(messages) ? VISION_MODELS : GROQ_FALLBACK_MODELS;
   return pool.find(m => !deadModels.has(m));
@@ -676,7 +683,9 @@ function withConversationContext(userText, messages) {
   if (!nWords || nWords > 40 || FOLLOWUP_SKIP_RE.test(ut)) return userText;
   const users = (messages || []).filter(m => m.role === 'user');
   for (let i = users.length - 2; i >= 0; i--) {
-    const pt = String(extractText(users[i].content) || '').trim();
+    let pt = String(extractText(users[i].content) || '').trim();
+    // 2026-12-31: se quella domanda era su una foto («cosa dice questa prenotazione?»), il nome da cercare sta nella RISPOSTA, non nella domanda
+    if (messagesHaveImage([users[i]])) { const _r = messages.slice(messages.indexOf(users[i]) + 1).find(m => m.role === 'assistant'); if (_r) pt = String(extractText(_r.content) || '').replace(/[*#_|]/g, ' ').replace(/\s+/g, ' ').trim(); }
     if (!pt || /^\s*\[(?:DOCUMENTO|MODALIT)/.test(pt)) continue;
     const a = sigWords(ut), b = sigWords(pt);
     let common = 0; a.forEach(w => { if (b.has(w)) common++; });
@@ -3216,7 +3225,7 @@ async function handlerCore(req) {
   const searchText = geoEnrich(searchBase, req);
   // 2026-10-16: con un documento allegato il messaggio inizia con l'intestazione degli estratti, identica per ogni domanda:
   // la cache (chiave = primi 200 caratteri) avrebbe restituito la risposta della prima domanda a tutte le successive.
-  const cacheable  = !noWeb && !/^\s*\[(?:DOCUMENTO|MODALIT)/.test(String(userText));
+  const cacheable  = !noWeb && !messagesHaveImage(messages) && !/^\s*\[(?:DOCUMENTO|MODALIT)/.test(String(userText));
   // 2026-12-30: con una foto il modello deve essere quello che la legge; «calcola», «analizza», «perché» nel testo lo sostituivano con uno di solo testo
   const smartModel = messagesHaveImage(messages) ? (VISION_MODELS[0] || model) : selectBestModel(userText, model);
   // 2026-12-28 BYOK rotazione: i limiti gratuiti di Groq valgono PER MODELLO (10 richieste/min e 100/giorno ciascuno). Se il primo modello
@@ -3274,9 +3283,9 @@ async function handlerCore(req) {
   let needsWeb = false;
   let _intent = null;
   const _hardWeb = (scc && scc.connected && scc.web) || _newsWrite;
-  const _canWeb = !noWeb && !_selfQ && !!tavilyKey && !messagesHaveImage(messages);
+  const _canWeb = !noWeb && !_selfQ && !!tavilyKey && !lastUserHasImage(messages);
   // il router gira anche senza ricerca web possibile: serve pure per il genere grammaticale dell'utente (g)
-  if (!_hardWeb && !_selfQ && !noWeb && body.simple !== true && !messagesHaveImage(messages)) {
+  if (!_hardWeb && !_selfQ && !noWeb && body.simple !== true && !lastUserHasImage(messages)) {
     _intent = await routeIntent(messages, String(webQuery || userText || ''), providers);
   }
   if (_canWeb) {
@@ -3300,7 +3309,7 @@ async function handlerCore(req) {
   const _FIRST_PERSON_RE = /(?:^|[^a-zà-ù])(mi sento|mi sveglio|mi sono svegliat\w*|vorrei (?:solo )?(?:addormentarmi|sparire|morire|non svegliarmi|farla finita)|non (?:ce la )?faccio|non ne posso|ho paura|ho ansia|ho il cuore|sono (?:stanc|esaust|sol[oa]\b|trist|giù|disperat|spaventat|preoccupat|a pezzi)\w*|assisto|mi prendo cura|mio (?:marito|figlio|padre|compagno|fratello)|mia (?:moglie|figlia|madre|compagna|sorella)|farla finita|togliermi la vita|farmi del male|autolesion\w*|lassativ\w*|vomit\w*|abus\w*|mi picchia|mi minaccia|mi segue|violenz\w*)(?![a-zà-ù])/i;
   const _personalOrCrisis = _personalMsg || (_FIRST_PERSON_RE.test(String(userText || '')) && !/(?:^|[^a-zà-ù])(?:notizie|news|meteo|classifica|borsa|bitcoin|prezzo|prezzi|quanto costa|cerca|cercami|elezioni)(?![a-zà-ù])/i.test(String(userText || '')));
   // 2026-12-30: una domanda esplicita di cronaca cerca sempre sul web, anche se il classificatore dice di no (a memoria il modello inventa)
-  if (!needsWeb && !messagesHaveImage(messages) && String(userText || '').length < 300 && /\b(?:ultime notizie|notizie (?:di|su|sul|sulla|del|della) |ultim'ora|(?:cosa|che cosa|che) (?:sta succedendo|è successo|succede) (?:a|ad|in|tra|fra|nel|nella|al|alla|con) |ci sono stati (?:attacchi|attentati|scontri))/i.test(String(userText || '').replace(/[’‘]/g, "'"))) needsWeb = true;
+  if (!needsWeb && !lastUserHasImage(messages) && String(userText || '').length < 300 && /\b(?:ultime notizie|notizie (?:di|su|sul|sulla|del|della) |ultim'ora|(?:cosa|che cosa|che) (?:sta succedendo|è successo|succede) (?:a|ad|in|tra|fra|nel|nella|al|alla|con) |ci sono stati (?:attacchi|attentati|scontri))/i.test(String(userText || '').replace(/[’‘]/g, "'"))) needsWeb = true;
   if (needsWeb && !_hardWeb && (_personalOrCrisis || (RECALL_RE.test(String(userText || '')) && !/richiam|ritir|avvis|sicurezza/i.test(String(userText || ''))))) needsWeb = false;
   // 2026-12-21: «crea/preparami un file Word/Excel/PowerPoint/Access…» e' un compito di scrittura: niente ricerca web, e quindi niente
   // messaggio «nessuna fonte di ricerca» (visto su «verbale di riunione in Word»). Resta la ricerca se chiede esplicitamente notizie/dati vivi.
@@ -4088,7 +4097,7 @@ async function handlerCore(req) {
   // messaggio fisso e onesto.
   // 2026-12-30 (stress 1000): il messaggio fisso usciva anche per «Fammi uno schema del Risorgimento» o «Ricordami il budget che ti ho dato».
   // Resta solo se la domanda dipende davvero da dati freschi; altrimenti risponde il modello, avvisato che non ha fonti.
-  const _needsFresh = !!_cmp || !!_prod || !!_newsWrite || isNewsQuestion(userText) || WEBMUST_RE.test(String(userText || ''));
+  const _needsFresh = !messagesHaveImage(messages) && (!!_cmp || !!_prod || !!_newsWrite || isNewsQuestion(userText) || WEBMUST_RE.test(String(userText || ''))); // con una foto nella chat la risposta puo' essere li' («a che ora parte?»)
   const _noSrcNote = (shouldSearch && !webCtx && !_urlRead && !_needsFresh) ? '\n\nNota di sistema: la ricerca web non ha dato risultati. Rispondi con le tue conoscenze generali e con ciò che è scritto nella conversazione, senza citare fonti e senza dire che hai cercato. Se un singolo dato può essere cambiato di recente, dillo in una frase. Se non conosci la persona, il luogo, l\'opera o la norma nominata, scrivi che non ne trovi conferma: non inventare.' : '';
   if (shouldSearch && !webCtx && !_urlRead && !_personalOrCrisis && _needsFresh) {
     const _enF = !/^(italian|italiano)$/.test(navDetectLang(messages));
@@ -4103,6 +4112,7 @@ async function handlerCore(req) {
   }
 
   let finalMsgs = [...messages];
+  if (webCtx && messagesHaveImage(messages)) webCtx += '\n\nNella conversazione c\'è anche una foto inviata prima. Se la domanda riguarda ciò che si legge nella foto, vale la foto; per tutto il resto usa i risultati web.';
   if (webCtx) {
     const si = finalMsgs.findIndex(m => m.role === 'system');
     if (si !== -1) finalMsgs[si] = { ...finalMsgs[si], content: finalMsgs[si].content + webCtx };
