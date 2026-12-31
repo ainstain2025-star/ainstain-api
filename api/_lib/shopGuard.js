@@ -3,7 +3,7 @@ export const priceNum = v => { const m = String(v || '').replace(/[\s\u00a0\u202
 export const euro = n => n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }) + ' €';
 const USATO_RE = /ricondizionat|refurb|usato|\bused\b|seminuov|pre-?owned|reconditionn|rigenerat|grado [abc]\b|come nuovo/i;
 const BAZAR_RE = /subito|wallapop|ebay|vinted|facebook|kijiji|back ?market|certideal|rebuy|refurbed|trendevice|swappie|cex\b|mresell|amazon (?:warehouse|renewed|seconda mano)|aliexpress|temu|wish\b|shoebuya|buylcr/i;
-const ACC_RE = /\b(?:cover|custodi[ae]|pellicola|vetro temperato|ricambi?o?|singol[oa]|auricolare (?:destro|sinistro)|modellin\w*|modellismo|die[- ]?cast|scala 1[:\/]\d+|giocattol\w*|cinturino|caricabatterie|caricatore|adattatore|staffa|spazzol\w*|sacchett\w*|telecomando|adesiv\w*|guscio|tappetino|puntali|cuscinetti|ear ?tips?)\b/gi;
+const ACC_RE = /\b(?:cover|custodi[ae]|pellicola|vetro temperato|ricambi?o?|singol[oa]|auricolare (?:destro|sinistro)|modellin\w*|modellismo|die[- ]?cast|scala 1[:\/]\d+|giocattol\w*|cinturino|caricabatterie|caricatore|adattatore|staffa|spazzol\w*|sacchett\w*|telecomando|adesiv\w*|guscio|tappetino|cas(?:e|es)|cavo|cavi|cable|supporto|support[oi]|protezion[ei]|screen protector|protector|skin|dock|batteri[ae]|power ?bank|puntali|cuscinetti|ear ?tips?)\b/gi;
 const BUNDLE_RE = /\bbundle\b|\s\+\s|\bcon (?:gioco|giochi)\b|\bea (?:sports )?fc\b|\bfortnite\b|\bnba\b|\bcall of duty\b|\bmario kart\b|\b2 (?:dualsense|controller)\b/i;
 const KNOWN_RE = /\b(?:amazon|media ?world|unieuro|euronics|trony|expert|eprice|comet|monclick|apple|samsung|mi\.com|xiaomi|sony|garmin|dyson|irobot|roborock|carrefour|decathlon|zalando|leroy merlin|ikea|bpm[- ]?power|yeppon|gamestop|esselunga|conad|coop|qvc|feltrinelli|ibs|nintendo|microsoft|lg\b|hp\b|dell|lenovo|asus|acer)/i;
 const VARIANTS = ['pro max', 'pro', 'plus', 'ultra', 'mini', 'lite', 'fe', 'e'];
@@ -32,6 +32,8 @@ export function pickOffers(list, query, isForeign) {
   a.sort((x, y) => x.n - y.n);
   const near = i => a.filter(x => x.n >= a[i].n && x.n <= a[i].n * 1.35).length;
   while (a.length >= 3 && near(0) < 2 && !KNOWN_RE.test(a[0].shop) && a.some((x, i) => i && near(i) >= 2)) a.shift();
+  // 2026-12-31: un accessorio dal titolo ambiguo in un negozio noto resta molto sotto a tutti gli altri: si scarta se costa meno del 40% della mediana e almeno due offerte sono vicine tra loro
+  while (a.length >= 3 && a[0].n < a[Math.floor(a.length / 2)].n * 0.4 && a.some((x, i) => i && x.n > a[0].n * 2 && near(i) >= 2)) a.shift();
   if (a.length) a = a.filter(x => x.n <= a[0].n * 1.7);
   const seen = new Set(); a = a.filter(x => { const k = x.shop.toLowerCase(); return !seen.has(k) && seen.add(k); });
   a.forEach(x => { x.known = KNOWN_RE.test(x.shop) && !/marketplace|seller|venditore/i.test(x.shop); }); // un venditore esterno su MediaWorld o Amazon non e' il negozio
@@ -77,7 +79,7 @@ export function tableFilter(items, offers, now, emit) {
     return y.length && Math.max(...y) < now.getFullYear() ? 'non trovato (ultimo dato: ' + old.replace(/[()]/g, '') + ')' : old;
   };
   const line = l => {
-    if (!/^\s*\|.*\|\s*$/.test(l)) { if (inTab && !kept && held) { held = ''; } inTab = false; emit(l); return; }
+    if (!/^\s*\|.*\|\s*$/.test(l)) { if (inTab && !kept && held) { if (held.trim().split('\n').length < 2) emit(held); held = ''; } inTab = false; emit(l); return; }
     const c = cells(l);
     if (!inTab) { inTab = true; kept = 0; held = l;
       order = c.slice(1).map(h => items.find(it => norm(h).includes(norm(it)) || norm(it).includes(norm(h).slice(0, 40)))); 
@@ -93,6 +95,7 @@ export function tableFilter(items, offers, now, emit) {
   return {
     push(t) { buf += t; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i + 1); buf = buf.slice(i + 1); line(l); } },
     flush() { if (buf) { const b = buf; buf = ''; line(b); } },
+    cut() { buf = ''; return held; }, // ripresa di una risposta interrotta: la riga a meta' si butta (il modello la riscrive), l'intestazione in attesa resta
     reset() { buf = held = ''; inTab = false; kept = 0; miss.length = 0; },
     finish: () => miss.length ? '\n\n**Dati non trovati nelle fonti:** ' + [...new Set(miss)].join(', ').toLowerCase() + '.' : '',
   };

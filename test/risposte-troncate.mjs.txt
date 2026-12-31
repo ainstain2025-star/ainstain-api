@@ -1,0 +1,28 @@
+process.env.GROQ_API_KEY='x'; process.env.OPENROUTER_API_KEY='x'; process.env.GEMINI_API_KEY='x';
+const log=console.log; console.log=()=>{}; console.warn=()=>{}; console.error=()=>{};
+let copione=[], chiamate=[];
+const enc=new TextEncoder();
+const D=t=>'data: '+JSON.stringify({choices:[{delta:{content:t}}]})+'\n\n', F=f=>'data: '+JSON.stringify({choices:[{delta:{},finish_reason:f}]})+'\n\n', DONE='data: [DONE]\n\n';
+globalThis.fetch=async(url,o={})=>{const u=String(url);let b={};try{b=JSON.parse(o.body||'{}')}catch{}
+ if(!/chat\/completions|generateContent/.test(u)) return new Response('{}',{status:500});
+ if(!b.stream){ // router e controlli
+   return new Response(JSON.stringify({choices:[{message:{content:'{"i":"STABILE","w":false}'},finish_reason:'stop'}]}),{status:200});}
+ const s=copione.length?copione.shift():[D('Fine.'),F('stop'),DONE]; chiamate.push(new URL(u).host+' max='+(b.max_tokens||b.max_completion_tokens)+(b.reasoning_effort?' sforzo='+b.reasoning_effort:''));
+ if(typeof s==='number') return new Response('{}',{status:s});
+ let i=0; return new Response(new ReadableStream({pull(c){ if(i<s.length){const x=s[i++]; if(x==='CADUTA') c.error(new Error('rete')); else c.enqueue(enc.encode(x));} else c.close(); }}),{status:200,headers:{'Content-Type':'text/event-stream'}});};
+const h=(await import('./api/chat.js')).default;
+let ip=1;
+async function caso(n,q,cop,atteso){ copione=cop; chiamate=[]; const r=await h(new Request('https://x/api/chat',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://ainstain.site','x-forwarded-for':'9.9.9.'+(ip++)},body:JSON.stringify({messages:[{role:'user',content:q}],stream:true})}));
+ const t=await r.text(); const out=t.split('\n').filter(l=>l.startsWith('data: ')&&!l.includes('[DONE]')).map(l=>{try{const j=JSON.parse(l.slice(6)); return j.type==="replace"?"<<SOST>>"+(j.text||j.content||j.token||""):(j.token||(j.type==="error"?"[ERR "+(j.error||j.message)+"]":""))}catch{return ''}}).join('');
+ log((atteso.every(a=>out.includes(a))?'OK  ':'KO  ')+n+' | '+JSON.stringify(out.slice(0,220))+' | '+chiamate.join(' ; ')); }
+await caso('normale','Spiegami la fotosintesi',[[D('La fotosintesi trasforma luce in zucchero.'),F('stop'),DONE]],['zucchero']);
+await caso('troncata sotto i 200 caratteri','Spiegami la fotosintesi',[[D('La fotosintesi è il pro'),F('length'),DONE],[D('cesso con cui le piante producono zucchero.'),F('stop'),DONE]],['zucchero']);
+await caso('troncata lunga','Spiegami la fotosintesi',[[D('A'.repeat(400)+' la clorofilla assorbe'),F('length'),DONE],[D(' la luce rossa.'),F('stop'),DONE]],['luce rossa']);
+await caso('motore cade a metà','Spiegami la fotosintesi',[[D('La fotosintesi avviene nelle foglie e '),'CADUTA'],[D('produce ossigeno.'),F('stop'),DONE]],['nelle foglie','ossigeno']);
+await caso('chiusura senza segnale di fine','Spiegami la fotosintesi',[[D('La fotosintesi avviene nelle foglie e ')],[D('produce ossigeno.'),F('stop'),DONE]],['ossigeno']);
+await caso('errore dentro il flusso','Spiegami la fotosintesi',[[D('La fotosintesi avviene nelle foglie e '),'data: {"error":{"message":"overloaded"}}\n\n'],[D('produce ossigeno.'),F('stop'),DONE]],['ossigeno']);
+await caso('risposta di un carattere','Quanto fa 2+2? Solo il numero',[[D('4'),F('stop'),DONE],[D('SECONDO MOTORE'),F('stop'),DONE]],['4']);
+await caso('primo motore vuoto','Spiegami la fotosintesi',[[F('stop'),DONE],[D('Le piante usano la luce.'),F('stop'),DONE]],['piante']);
+await caso('primo motore occupato','Spiegami la fotosintesi',[429,[D('Le piante usano la luce.'),F('stop'),DONE]],['piante']);
+await caso('tutti vuoti','Spiegami la fotosintesi',Array.from({length:60},()=>[F('stop'),DONE]),["riprova"]);
+process.exit(0);

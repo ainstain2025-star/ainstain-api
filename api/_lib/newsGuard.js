@@ -6,7 +6,10 @@ const L = 'a-zàèéìòù';
 const NEWS_Q_RE = new RegExp('(?:^|[^' + L + '])(?:notizi[ae]|news|ultim[oaei]|ultim\'ora|oggi|ieri|stamattina|stanotte|stasera|adesso|in questi giorni|questa settimana|succed\\w*|success[oaie]|accad\\w*|attacc\\w*|bombard\\w*|guerra|conflitto|tregua|governo|elezioni|sciopero|terremoto|attentato|dimission\\w*|arrestat[oaie]|è mort[oa])(?![' + L + '])', 'i');
 // 2026-12-30: «Cosa ho mangiato ieri sera?» e «riunione di oggi» del'utente non sono cronaca
 const MINE_RE = new RegExp('(?:^|[^' + L + '])(?:ho|abbiamo|avevo|devo|dobbiamo|posso|mio|mia|miei|mie|nostr[oaie])(?![' + L + '])', 'i');
-export const isNewsQuestion = q => NEWS_Q_RE.test(String(q || '')) && !(MINE_RE.test(String(q || '')) && !/notizi[ae]|news|ultim'ora/i.test(String(q || '')));
+// 2026-12-31: «Ho sentito che è morto il presidente, confermi?» e' la forma piu' comune di chiedere conferma: e' cronaca, non un fatto personale
+const VOCE_RE = /(?:ho|abbiamo) (?:sentito|letto|visto)(?: dire)? che|è vero che|è vero\s*\?|dicono che|\bconfermi\b|gira voce/i;
+const MIO_RE = new RegExp('(?:^|[^' + L + '])(?:mio|mia|miei|mie|nostr[oaie])(?![' + L + '])', 'i');
+export const isNewsQuestion = q => NEWS_Q_RE.test(String(q || '')) && !(!(VOCE_RE.test(String(q || '')) && !MIO_RE.test(String(q || ''))) && MINE_RE.test(String(q || '')) && !/notizi[ae]|news|ultim'ora/i.test(String(q || '')));
 export function newsQuery(q) {
   const s = String(q || '');
   const days = /\b(?:oggi|ieri|stamattina|stanotte|stasera|adesso|ultim'ora)\b/i.test(s) ? 2 : 7;
@@ -16,6 +19,8 @@ export function newsQuery(q) {
   return { q: clean.length >= 3 ? clean : s.trim(), days };
 }
 
+const HEDGE_VICINO = /minacc|pian[oi]\b|possibil|potrebb|rischi|valut|ipotes|prepar|pront[oaie]\b|esercitaz|timor|tem[eo]n?o?\b|paura|nega\b|smenti|evitar|scongiur|\bse\b|ultimatum|vicin[oai] a\b|sarebbe|avrebb/i;
+const COMUNI = new Set(['circa', 'almeno', 'oltre', 'quasi', 'tutti', 'tutto', 'molti', 'alcuni', 'nessuno', 'qualcuno', 'ecco', 'allora', 'infatti', 'sono', 'sembra', 'risulta', 'purtroppo', 'attualmente', 'recentemente', 'intanto', 'poco', 'stamattina', 'stanotte', 'stasera', 'ultime', 'chi', 'cosa', 'quando', 'dove', 'come', 'quindi', 'anche', 'nella', 'nello', 'nel', 'negli', 'dalle', 'dalla', 'alle', 'alla', 'della', 'delle', 'degli', 'fonti']);
 const HEDGE = /minacc|pian[oi]\b|possibil|potrebb|rischi|valut|ipotes|prepar|pront[oaie]\b|esercitaz|timor|tem[eo]n?o?\b|paura|nega\b|smenti|evitar|scongiur|\bse\b|verso\b|ultimatum|vicin[oai]\b|sarebbe|avrebb|\?/i;
 const NEG = /(?:^|\s)(?:non|nessun\w*|né|senza)\s/i;
 const AUX = '(?:ha|hanno|è|sono|aveva|avevano|era|erano|sia|siano|si è|si sono)\\s+(?:stat[oaie]\\s+)?(?:\\w+\\s+){0,2}?';
@@ -34,22 +39,30 @@ function places(s) { // gruppi di paesi e nomi propri citati nella frase
   const low = ' ' + s.toLowerCase().replace(/[^a-zàèéìòù0-9]+/g, ' ') + ' ';
   const g = ALIAS.filter(a => a.some(x => low.includes(' ' + x + ' ')));
   const known = new Set(ALIAS.flat().flatMap(x => x.split(' ')));
+  // il nome a inizio frase («Mattarella è morto») e' il soggetto: va cercato nelle fonti come gli altri
+  const ini = s.trim().replace(/^[-*#>\s\d.]+/, '').match(/^([A-ZÀ-Ú][a-zà-ú]{3,})(?:\s+([A-ZÀ-Ú][a-zà-ú]{2,}))?/);
+  const subj = ini ? (ini[2] || ini[1]).toLowerCase() : '';
   const names = (s.match(/(?<![.!?]\s|^|\n)\b[A-ZÀ-Ú][a-zà-ú]{3,}/g) || []).map(x => x.toLowerCase()).filter(x => !STOP.has(x) && !known.has(x));
-  return { g, names };
+  return { g, names, subj: subj && !STOP.has(subj) && !COMUNI.has(subj) && !known.has(subj) ? subj : '' };
 }
 const has = (line, x) => (' ' + line.toLowerCase().replace(/[^a-zàèéìòù0-9]+/g, ' ') + ' ').includes(' ' + x + ' ');
 export function checkSentence(sentence, sources, year) {
   const s = String(sentence);
-  if (NEG.test(s) || HEDGE.test(s)) return null;
-  const y = s.match(/\b(1\d{3}|20\d{2})\b/); if (y && +y[1] < year) return null; // fatto storico
+  if (/\?\s*$/.test(s.trim())) return null;
+  const y = s.match(new RegExp('(?:\\b(?:nel|del|dal|al|anno|' + MESI.join('|') + ')\\s+|\\()(1\\d{3}|20\\d{2})\\b', 'i')); if (y && +y[1] < year) return null; // fatto storico
   for (const k of GRAVI) {
-    if (!k.ans.test(s)) continue;
-    const { g, names } = places(s);
+    const _m = k.ans.exec(s); if (!_m) continue;
+    // 2026-12-31: negazione e dubbio contano solo accanto al verbo grave; un «non» o un «verso» altrove spegneva il controllo
+    const _pre = s.slice(Math.max(0, _m.index - 70), _m.index).split(/[;:]/).pop() + _m[0];
+    if (NEG.test(' ' + _pre) || HEDGE_VICINO.test(_pre)) continue;
+    const { g, names, subj } = places(s);
+    const sost = (s.slice(0, _m.index).toLowerCase().match(/[a-zàèéìòù]{5,}/g) || []).slice(-3);
     const ok = sources.some(l => {
       if (!k.src.test(l) || HEDGE.test(l) || NEG.test(l)) return false;
+      if (subj && !has(l, subj)) return false;
       if (g.length >= 2) return g.every(a => a.some(x => has(l, x)));
       if (g.length || names.length) return g.some(a => a.some(x => has(l, x))) || names.some(n => has(l, n));
-      return true;
+      return !!subj || !sost.length || sost.some(n => l.toLowerCase().includes(n.slice(0, -1)));
     });
     if (!ok) return k.id;
   }
