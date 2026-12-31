@@ -5,6 +5,7 @@ import { freeDailyLimiter, abuseLimiter, abuseLimiterPremium, getClientIp } from
 import { generateImageWithFallback } from './lib/imageGen.js';
 import { loadConfig, prettyName } from './lib/modelConfig.js';
 import { logRequest, redisPipeline } from './lib/reqlog.js';
+import { isWeather, weatherOnly, placeLoose, tvAsk, quakeAsk, fxParse, VAL_NOMI, futureYears, addMonths, nearestYear, itExpr, shopCompare, notProduct, liveAsk } from './_lib/factsGuard.js'; // dati vivi e numeri
 import { textOf, crisisPlus, abusePlus, minorPlus, minorDistress, groomPlus, poisonPlus, emergPlus, foreignText, EMERG_TEXT, POISON_TEXT, FOREIGN_TEXT } from './_lib/careGuard.js'; // persone in pericolo
 import { tentativo, registraOmbra } from '../teslai/ombra.js'; // TeslAI in ombra: osserva, non sceglie
 import { streamLimits, isUrgent, msLeft, perCallMs, busyError, URGENT_CALL_MS, CALL_TOTAL_MS } from './lib/tempi.js';
@@ -484,7 +485,7 @@ Altre regole: usa uno strumento alla volta, aspetta sempre l'Observation prima d
 // ── Agente: modalità veloce, piano, storia compatta, auto-controllo (15 nov 2026: voci 2.087, 2.086, 2.144, 2.147) ──
 // Modalità veloce: una domanda semplice (niente web, calcoli, date, link, immagini, mappe, ricordi) si risolve con UNA chiamata
 // senza il lungo prompt a strumenti: meno token e meno attesa. Nel dubbio NON è veloce: si usa il ciclo normale.
-const FAST_BLOCK_RE = /(https?:\/\/|www\.|\d\s*[-+*\/x×÷^%]\s*\d|\d+\s*%|\bquant[oiae]\s+(?:fa|f[aà]nno|costa|sono|è)\b|\bcalcol\w*|\bpercentual\w*|\bconvert\w*|\b(?:che\s+)?(?:ora|ore|orario|giorno|data|anno|mese)\b|\bore\b|\boggi\b|\bdomani\b|\bieri\b|\badesso\b|\bora\b|\bultim[aeio]\b|\bnotizi\w*|\bmeteo\b|\bprezz\w*|\bcost[ao]\b|\bquotazion\w*|\bdisegn\w*|\bgenera\w*|\bimmagin\w*|\bfoto\w*|\bcartin\w*|\bmapp[ae]\b|\bdov['’]?\s*è\b|\bricorda\w*|\bsalva\w*|\bmemorizza\w*|\bcerca\w*|\bcercami\b|\btrova\w*|\bleggi\b|\bapri\b|\bscrivi\s+(?:una?\s+)?notizia|\bclassifica\b|\brisultat\w*|\bpartita\b|\bchi\s+(?:è|e'|ha\s+vinto)\b|\bcode\b|\bcodice\b|\bscript\b)/i;
+const FAST_BLOCK_RE = /(\bannot\w*|\bsegna(?:ti|lo|mi)?\b|\bprendi\s+nota\b|\binvi\w*|\bmanda\w*|\bspedi\w*|\bprenot\w*|https?:\/\/|www\.|\d\s*[-+*\/x×÷^%]\s*\d|\d+\s*%|\bquant[oiae]\s+(?:fa|f[aà]nno|costa|sono|è)\b|\bcalcol\w*|\bpercentual\w*|\bconvert\w*|\b(?:che\s+)?(?:ora|ore|orario|giorno|data|anno|mese)\b|\bore\b|\boggi\b|\bdomani\b|\bieri\b|\badesso\b|\bora\b|\bultim[aeio]\b|\bnotizi\w*|\bmeteo\b|\bprezz\w*|\bcost[ao]\b|\bquotazion\w*|\bdisegn\w*|\bgenera\w*|\bimmagin\w*|\bfoto\w*|\bcartin\w*|\bmapp[ae]\b|\bdov['’]?\s*è\b|\bricorda\w*|\bsalva\w*|\bmemorizza\w*|\bcerca\w*|\bcercami\b|\btrova\w*|\bleggi\b|\bapri\b|\bscrivi\s+(?:una?\s+)?notizia|\bclassifica\b|\brisultat\w*|\bpartita\b|\bchi\s+(?:è|e'|ha\s+vinto)\b|\bcode\b|\bcodice\b|\bscript\b)/i;
 function isSimpleAgentQuestion(userText, needsWeb) {
   const t = String(userText || '').trim();
   if (needsWeb || t.length < 3 || t.length > 260) return false;
@@ -533,6 +534,13 @@ function parseReActStep(text) {
   const t = text || '';
   const thoughtMatch = t.match(/THOUGHT:\s*([\s\S]*?)(?=\n(?:ACTION|FINAL_ANSWER):|$)/i);
   const thought = thoughtMatch ? thoughtMatch[1].trim() : '';
+  // 2026-12-31: se nello stesso testo c'e' un'azione PRIMA della risposta finale, l'azione va eseguita davvero: l'«OBSERVATION» scritta dal modello e' inventata.
+  const _iA = t.search(/(?:^|\n)\s*ACTION:\s*[a-zA-Z_]+/i), _iF = t.search(/FINAL[_ ]ANSWER\s*:/i);
+  if (_iA !== -1 && (_iF === -1 || _iA < _iF)) {
+    const a = t.slice(_iA), am = a.match(/ACTION:\s*([a-zA-Z_]+)/i), im = a.match(/ACTION_INPUT:\s*([\s\S]*?)(?=\n\s*(?:OBSERVATION|THOUGHT|FINAL[_ ]ANSWER|ACTION)\s*:|$)/i);
+    const cruda = /^(?:fs_propose_edit|db_exec|db_import)$/i.test(am[1]);
+    if (!(cruda && _iF === -1)) return { thought, action: am[1].trim(), actionInput: im ? im[1].trim() : '' };
+  }
   const finalMatch = t.match(/FINAL[_ ]ANSWER\s*:\s*([\s\S]*)/i);
   if (finalMatch) return { thought, finalAnswer: finalMatch[1].trim() };
   const actionMatch = t.match(/ACTION:\s*([a-zA-Z_]+)/i);
@@ -641,9 +649,8 @@ async function executeReActTool(name, input, ctx) {
     }
     case 'calculate': {
       try {
-        const expr = (input || '').replace(/(\d+(?:[.,]\d+)?)\s*%\s*di\s*(\d+(?:[.,]\d+)?)/gi, (_,a,b) => '('+a.replace(',','.')+'/100*'+b.replace(',','.')+')').replace(/[^0-9+\-*/().,]/g,' ').trim();
-        const result = Function('"use strict"; return (' + expr + ')')();
-        return 'Risultato: ' + result;
+        const result = calcEval(itExpr(input)); // 2026-12-31: niente Function(), vietata su Edge (rispondeva sempre «impossibile») e niente caratteri cancellati in silenzio
+        return 'Risultato: ' + fmtCalc(result).replace('.', ',');
       } catch { return 'Impossibile calcolare questa espressione.'; }
     }
     case 'read_url':
@@ -933,13 +940,17 @@ const WMO_IT = { 0:'sereno',1:'prevalentemente sereno',2:'parzialmente nuvoloso'
 function weatherPlace(q) {
   const t = String(q || '').replace(/\([^)]*\)/g, ' ');
   const CAP = "[A-ZÀ-Ý][a-zà-ÿ'’]+(?:[- ](?:di |del |della |dei |sul |sulla )?[A-ZÀ-Ý][a-zà-ÿ'’]+)?";
-  let m = new RegExp("\\b(?:a|ad|di|per|su|in|da|presso|nel|nella)\\s+(" + CAP + ")").exec(t);
-  if (!m) m = new RegExp("\\b(?:meteo|previsioni|tempo)\\s+(?:a\\s+|di\\s+|per\\s+)?(" + CAP + ")").exec(t);
+  let m = new RegExp("(?:[Mm]eteo|[Pp]revisioni|[Tt]empo)\\s+(?:a\\s+|di\\s+|per\\s+)?(" + CAP + ")").exec(t);
+  if (!m) m = new RegExp("\\b(?:a|ad|di|per|su|in|da|presso|nel|nella)\\s+(" + CAP + ")").exec(t);
   if (!m) { const all = t.match(new RegExp(CAP, 'g')) || []; const stop = /^(Com|Come|Che|Cosa|Dimmi|Meteo|Previsioni|Oggi|Domani|Dopodomani|Il|La|Lo|Un|Una|Qual|Quale|Quanto|Sai|Ciao|Ehi|AInstAIn)$/i; const c = all.filter(w => !stop.test(w.split(/[ -]/)[0])); if (c.length) m = [null, c[0]]; }
   return m ? m[1].trim() : '';
 }
 // 2026-12-16: piu' localita' nella stessa domanda («Turchia e Grecia»): prima veniva usata solo la prima.
 function weatherPlaces(q) {
+  // 2026-12-31: prima si guarda la sola domanda dell'utente; l'argomento della chat (dopo « — ») serve solo se la domanda non nomina un luogo
+  if (String(q || '').includes(' — ')) { const [prima, ...resto] = String(q).split(' — '); const a = weatherPlaces(prima); return a.length ? a : weatherPlaces(resto.join(' ')); }
+  q = String(q || '').replace(/\s\([a-zà-ù]+ \d{1,2} [a-zà-ù]+ 20\d\d\)/i, '');
+  const lp = placeLoose(q); if (lp && !weatherPlace(q)) return [lp];
   const first = weatherPlace(q); const out = first ? [first] : [];
   const t = String(q || '').replace(/\([^)]*\)/g, ' ');
   const CAP = "[A-ZÀ-Ý][a-zà-ÿ'’]+(?:[- ](?:di |del |della |dei |sul |sulla )?[A-ZÀ-Ý][a-zà-ÿ'’]+)?";
@@ -948,7 +959,7 @@ function weatherPlaces(q) {
   return out;
 }
 async function weatherContext(query) {
-  if (!WEATHER_RE.test(String(query || ''))) return '';
+  if (!isWeather(query)) return '';
   const places = weatherPlaces(query); if (!places.length) return '';
   const parts = [];
   for (const pl of places) { const r = await weatherOne(pl); if (r) parts.push(r); }
@@ -987,7 +998,7 @@ const TV_RE = /\b(tv|televisione|palinsesto|in onda|prima serata|rai\s?\d|rai\s?
 const TV_NOT_RAI_RE = /\b(canale 5|rete 4|italia 1|mediaset|la7|sky|nove|tv8|dazn)\b/i;
 async function tvContext(query) {
   const q = String(query || '');
-  if (!TV_RE.test(q)) return '';
+  if (!TV_RE.test(q) || !tvAsk(q)) return '';
   const asked = RAI_CHANNELS.filter(c => c.re.test(q));
   const chans = asked.length ? asked : RAI_CHANNELS.slice(0, 3);
   const tomorrow = /\bdomani\b/i.test(q);
@@ -1049,23 +1060,10 @@ async function cryptoContext(query) {
 }
 // 2026-12-11 (1.344 a19 cambio, 1.001 terremoti): altre due fonti dedicate, come ESPN, Open-Meteo, RaiPlay e CoinGecko.
 // Cambio: Frankfurter (tassi BCE, gratuito, senza chiave). Terremoti: INGV (servizio fdsnws ufficiale, gratuito, orari in UTC).
-const FX_CUR = [
-  { code: 'USD', re: /\b(dollar\w*|usd|\$)/i, name: 'dollaro USA' }, { code: 'GBP', re: /\b(sterlin\w*|gbp|£)/i, name: 'sterlina' },
-  { code: 'CHF', re: /\b(frank\w*\s+svizzer\w*|chf)\b/i, name: 'franco svizzero' }, { code: 'JPY', re: /\b(yen|jpy)\b/i, name: 'yen' },
-  { code: 'EUR', re: /\b(euro|eur|€)/i, name: 'euro' }
-];
-const FX_INTENT_RE = /\b(cambio|quanto vale|quanto valgono|quanto costa|valore|quotazione|convert\w*|vale|valgono|in (?:euro|dollar\w*|sterlin\w*|yen|frank\w*)|quant[ie] (?:euro|dollar\w*|sterlin\w*|yen|frank\w*)|a euro|a dollari)\b/i;
 async function fxContext(query) {
   const q = String(query || '');
-  if (!FX_INTENT_RE.test(q)) return '';
-  const found = FX_CUR.filter(c => c.re.test(q));
-  if (found.length === 0 || (found.length === 1 && found[0].code === 'EUR')) return '';
-  let from, to;
-  if (found.length >= 2) { // ordine in cui compaiono nel testo
-    found.sort((a, b) => q.search(a.re) - q.search(b.re)); from = found[0]; to = found[1];
-  } else { from = found[0]; to = FX_CUR[4]; }
-  const am = q.match(/(\d+(?:[.,]\d+)?)\s*(?:€|\$|£|dollar|euro|sterlin|yen|frank|usd|eur|gbp|chf|jpy)/i);
-  const amount = am ? parseFloat(am[1].replace(',', '.')) : 1;
+  const _fx = fxParse(q); if (!_fx) return '';
+  const from = { code: _fx.from, name: VAL_NOMI[_fx.from] }, to = { code: _fx.to, name: VAL_NOMI[_fx.to] }, amount = _fx.amount;
   try {
     const r = await fetchTimeout('https://api.frankfurter.dev/v1/latest?base=' + from.code + '&symbols=' + to.code, {}, 6000);
     if (!r.ok) return '';
@@ -1073,7 +1071,7 @@ async function fxContext(query) {
     if (!rate) return '';
     const fmt = n => n.toLocaleString('it-IT', { maximumFractionDigits: 4 });
     console.log('[web] cambio Frankfurter ' + from.code + '->' + to.code);
-    return 'CAMBIO REALE (fonte: Frankfurter, tassi di riferimento della Banca Centrale Europea, data ' + d.date + '): 1 ' + from.name + ' = ' + fmt(rate) + ' ' + to.name + '. ' + (amount !== 1 ? amount + ' ' + from.name + ' = ' + fmt(amount * rate) + ' ' + to.name + '. ' : '') + 'Sono tassi BCE di fine giornata lavorativa, non il cambio di banca o carta: le commissioni lo cambiano. Dai QUESTO tasso e la data, non riportare altri valori.';
+    return 'CAMBIO REALE (fonte: Frankfurter, tassi di riferimento della Banca Centrale Europea, data ' + d.date + '): 1 ' + from.name + ' = ' + fmt(rate) + ' ' + to.name + '. ' + (amount !== 1 ? fmt(amount) + ' ' + from.name + ' = ' + fmt(amount * rate) + ' ' + to.name + '. ' : '') + 'Sono tassi BCE di fine giornata lavorativa, non il cambio di banca o carta: le commissioni lo cambiano. Dai QUESTO tasso e la data, non riportare altri valori.';
   } catch (e) { console.log('[web] Frankfurter fallito: ' + e.message); return ''; }
 }
 
@@ -1087,7 +1085,7 @@ const FUT_FUTURE_RE = /\b(vincer\w*|sar[àa]\b|saranno|prevision\w*|pronostic\w*
 function futureEventNote(text) {
   const t = String(text || '').replace(/---[\s\S]*?---/g, ' ').slice(0, 400);
   const now = new Date(); const cy = now.getUTCFullYear();
-  const ys = [...t.matchAll(/\b(20\d\d|2[1-9]\d\d)\b/g)].map(m => +m[1]).filter(y => y > cy);
+  const ys = futureYears(t, cy);
   if (!ys.length || !FUT_RESULT_RE.test(t) || FUT_FUTURE_RE.test(t)) return '';
   const oggi = now.toLocaleDateString('it-IT', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
   return '\n\n[CONTROLLO DATE] La domanda riguarda il ' + ys[0] + ', ma oggi è ' + oggi + ': quell\'evento o dato NON esiste ancora. Rispondi chiaramente che non è ancora avvenuto (ricorda la data di oggi). NON dare nomi, risultati, numeri, prezzi o fonti, e non citare pagine web, podcast o video. Puoi aggiungere solo ciò che è certo su date e luoghi già annunciati, se lo sai con sicurezza.';
@@ -1097,21 +1095,22 @@ function dateCalcNote(text) {
   const t = String(text || '').replace(/---[\s\S]*?---/g, m => m).slice(0, 6000);
   const re = new RegExp('\\b(\\d{1,3}|' + Object.keys(_NUM_W).join('|') + ')\\s+(giorn[io]|settiman[ae]|mes[ei]|ann[io])\\s+(?!lavorativ)(?:[^.;\\d]{0,45}?)\\b(?:dal|da|dopo il|dall[\'’]|a partire dal)\\s*(?:un |l[\'’]|il |lo )?(?:\\w+\\s+)?(?:del\\s+)?(\\d{1,2})\\s+(' + _MESI_IT.join('|') + ')(?:\\s+(\\d{4}))?', 'gi');
   const now = new Date(); const out = []; let m; let guard = 0;
-  const yMention = (t.match(/\b(20\d\d)\b/) || [])[1];
   while ((m = re.exec(t)) && guard++ < 5) {
     const n = /^\d+$/.test(m[1]) ? +m[1] : _NUM_W[m[1].toLowerCase()];
     const unit = m[2].toLowerCase(); const day = +m[3]; const mon = _MESI_IT.indexOf(m[4].toLowerCase());
     if (!n || day < 1 || day > 31 || mon < 0) continue;
-    let y = m[5] ? +m[5] : (yMention ? +yMention : now.getUTCFullYear());
-    if (!m[5] && !yMention && mon < now.getUTCMonth() - 1) y++;
+    // 2026-12-31: l'anno vale solo se e' scritto nella stessa frase; altrimenti si prende la data piu' vicina a oggi, e si dichiara
+    const _da = Math.max(t.lastIndexOf('. ', m.index), t.lastIndexOf('\n', m.index), 0), _fr = t.slice(_da, m.index + m[0].length + 60).split(/\.\s|\n/).slice(0, 2).join(' ');
+    const _yf = (_fr.match(/\b(20\d\d)\b/) || [])[1];
+    const y = m[5] ? +m[5] : (_yf ? +_yf : nearestYear(day, mon, now));
     const d = new Date(Date.UTC(y, mon, day));
     if (d.getUTCMonth() !== mon) continue;
-    const r = new Date(d);
+    let r = new Date(d);
     if (/^giorn/.test(unit)) r.setUTCDate(r.getUTCDate() + n);
     else if (/^settim/.test(unit)) r.setUTCDate(r.getUTCDate() + 7 * n);
-    else if (/^mes/.test(unit)) r.setUTCMonth(r.getUTCMonth() + n);
-    else r.setUTCFullYear(r.getUTCFullYear() + n);
-    const f = x => _GIORNI_IT[x.getUTCDay()] + ' ' + x.getUTCDate() + ' ' + _MESI_IT[x.getUTCMonth()] + (m[5] || yMention ? ' ' + x.getUTCFullYear() : '');
+    else if (/^mes/.test(unit)) r = addMonths(d, n);
+    else r = addMonths(d, 12 * n);
+    const f = x => _GIORNI_IT[x.getUTCDay()] + ' ' + x.getUTCDate() + ' ' + _MESI_IT[x.getUTCMonth()] + ' ' + x.getUTCFullYear();
     out.push('- ' + n + ' ' + unit + ' dal ' + day + ' ' + _MESI_IT[mon] + ' = ' + f(r) + ' (il ' + day + ' ' + _MESI_IT[mon] + ' è ' + _GIORNI_IT[d.getUTCDay()] + ')');
   }
   if (!out.length) return '';
@@ -1181,7 +1180,7 @@ async function vendorDocsContext(query) {
 const QUAKE_RE = /\b(terremot\w*|sism\w*|scoss\w*|magnitudo|epicentro)\b/i;
 async function quakeContext(query) {
   const q = String(query || '');
-  if (!QUAKE_RE.test(q)) return '';
+  if (!quakeAsk(q)) return '';
   if (/\b(storia|cos['’]è|cosa è|come si misura|come funziona|spiega\w*|scala richter|causa\w*|perch[eé])\b/i.test(q) && !/\b(oggi|ieri|ultim\w*|adesso|ora|recent\w*|stanotte|stamattina|settimana)\b/i.test(q)) return '';
   const days = /\b(settimana|7 giorni)\b/i.test(q) ? 7 : /\bieri\b/i.test(q) ? 2 : 1;
   const minmag = /\b(forte|forti|avvertit\w*|magnitudo [3-9])\b/i.test(q) ? 3 : 2;
@@ -1354,7 +1353,7 @@ function detectCompare(text) {
     .filter(x => x.length >= 3 && x.length <= 60);
   if (items.length < 2 || items.length > 3) return null;
   if (!items.every(x => /[A-Za-z0-9]/.test(x))) return null;
-  const productish = items.some(x => /\d/.test(x)) || /\b(smartphone|telefon\w*|cellular\w*|tablet|smartwatch|laptop|notebook|portatil\w*|cuffie|tv|televisor\w*|aspirapolvere|lavatrice|frigorifero|playstation|xbox|iphone|galaxy|pixel|xiaomi|monitor|fotocamer\w*|auto|stampante|console)\b/i.test(t);
+  const productish = shopCompare(t, PRODUCT_BRAND_RE);
   if (!productish) return null;
   return { items };
 }
@@ -1366,7 +1365,8 @@ function detectProductName(text) {
   if (t.length < 4 || t.length > 60 || /[?!]/.test(t)) return null;
   const w = t.split(' ');
   if (w.length > 6) return null;
-  if (!PRODUCT_BRAND_RE.test(t)) return null;
+  if (!PRODUCT_BRAND_RE.test(t) || notProduct(t)) return null;
+  if (!/\d/.test(t) && !PRODUCT_BRAND_RE.test(w[0]) && !PRODUCT_BRAND_RE.test(w.slice(0, 2).join(' '))) return null; // «puntura di vespa» non e' una Vespa
   if (!/\d/.test(t) && (w.length < 2 || w.length > 4)) return null;
   if (/\b(come|perch[eé]|quando|dove|chi|cosa|che|come mai|how|why|what|when|where|who|wie|warum|was|pourquoi|comment|por qu[eé]|c[oó]mo)\b/i.test(t)) return null;
   return t;
@@ -1420,9 +1420,9 @@ async function tavilySearchRaw(query, apiKey, _retry, opts) {
   { const sp = await sportsContext(query); if (sp) { console.log('[web] dati sportivi ESPN <- "' + String(query).slice(0, 60) + '"'); return sp; } }
   { const tv = await tvContext(query); if (tv) return tv; }
   { const cr = await cryptoContext(query); if (cr) return cr; }
-  { const fx = await fxContext(query); if (fx) return fx; }
   { const qk = await quakeContext(query); if (qk) return qk; }
   { const mt = await metalsContext(query); if (mt) return mt; }
+  { const fx = await fxContext(query); if (fx) return fx; } // dopo i metalli: «quanto vale l'oro in dollari» non e' un cambio
   { const vd = await vendorDocsContext(query); if (vd) return vd; }
   const keyed = apiKey && apiKey !== 'KEYLESS';
   const chain = [];
@@ -1471,7 +1471,7 @@ async function tavilySearchRaw(query, apiKey, _retry, opts) {
   // 2026-12-11: per una richiesta di solo meteo si usano i dati Open-Meteo da soli: unirli a notizie web di data non verificata
   // faceva comparire allerte e avvisi non presenti nei dati (visto il 11 dic: «allerta meteo 9:00-21:00, Comune di Napoli»).
   // Se l'utente chiede di allerte, maltempo o avvisi le notizie restano.
-  const _wxOnly = wx && !/\b(allert\w*|avvis\w*|protezione civile|maltempo|bollettin\w*|scuole chiuse|chiusur\w*)\b/i.test(String(query));
+  const _wxOnly = wx && weatherOnly(query) && !/\b(allert\w*|avvis\w*|protezione civile|maltempo|bollettin\w*|scuole chiuse|chiusur\w*)\b/i.test(String(query));
   const res = (_wxOnly ? [wx] : [wx, main, news]).filter(Boolean).join('\n\n');
   if (!res && !_retry) {
     // 2026-12-22: «Cosa sai dirmi dell'ultima legge sul condono edilizio?» non trovava nulla (nessun motore), mentre «ultima legge sul condono edilizio» sì:
@@ -1610,7 +1610,7 @@ function byokMsg(e) {
 // tratta come un fallimento del provider (si passa al successivo, o se
 // non ce ne sono altri, si mostra un errore pulito — mai testo assurdo).
 function looksLikeInvalidCompletion(text) {
-  if (!text || text.trim().length < 3) return true;
+  if (!text || !text.trim()) return true; // 2026-12-31: «4», «Sì», «No» sono risposte valide
   const t = text.trim();
   // FIX 2026-08-29: il primo tentativo cercava "safety: safe" solo se
   // corrispondeva all'INTERA risposta — ma una variante reale vista in
@@ -1676,7 +1676,8 @@ function cutMiddle(text, maxChars) {
 function fitForGroq(messages, maxTokens) {
   const before = approxTokens(messages);
   if (before + maxTokens <= GROQ_TPM_BUDGET) return { messages, maxTokens };
-  let maxT = Math.max(Math.min(1200, maxTokens), Math.min(maxTokens, GROQ_TPM_BUDGET - before));
+  const minimo = Math.min(1200, maxTokens);
+  let maxT = Math.max(minimo, Math.min(maxTokens, GROQ_TPM_BUDGET - before));
   const targetChars = (GROQ_TPM_BUDGET - maxT) * 3;
   const out = messages.map(m => ({ ...m }));
   const total = () => out.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : 0), 0);
@@ -1686,7 +1687,7 @@ function fitForGroq(messages, maxTokens) {
     // il messaggio di testo più lungo che non sia l'ultima domanda
     let idx = -1, len = 0;
     out.forEach((m, i) => { if (i !== lastUserIdx && typeof m.content === 'string' && m.content.length > len) { len = m.content.length; idx = i; } });
-    if (idx >= 0 && len > 1800) { out[idx].content = cutMiddle(out[idx].content, Math.max(1500, Math.floor(len / 2))); continue; }
+    if (idx >= 0 && len > 1800) { out[idx].content = cutMiddle(out[idx].content, Math.max(1500, len - (total() - targetChars) - 60)); continue; } // 2026-12-31: si toglie solo l'eccesso (prima si dimezzava anche per 200 caratteri di troppo)
     // niente più da accorciare tra i vecchi: ultima domanda (tiene inizio e fine)
     if (lastUserIdx >= 0 && typeof out[lastUserIdx].content === 'string' && out[lastUserIdx].content.length > 2500) {
       const over = total() - targetChars;
@@ -1698,6 +1699,7 @@ function fitForGroq(messages, maxTokens) {
     if (drop < 0) break;
     out.splice(drop, 1);
   }
+  maxT = Math.max(minimo, Math.min(maxTokens, GROQ_TPM_BUDGET - approxTokens(out))); // dopo il taglio lo spazio per la risposta si ricalcola
   console.log('[AI] Groq: richiesta ridotta da ~' + before + ' a ~' + approxTokens(out) + ' token (max_tokens ' + maxTokens + ' -> ' + maxT + ')');
   return { messages: out, maxTokens: maxT };
 }
@@ -1831,7 +1833,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
               const retryText = retryData.choices?.[0]?.message?.content || '';
               if (!looksLikeInvalidCompletion(retryText)) {
                 console.log('[AI] auto-riparazione riuscita con "' + retryModel + '"');
-                return { text: retryText, provider: p.name, model: retryModel, want, why: why.concat('modello ' + useModel + ' non disponibile') };
+                return { text: retryText, finish: retryData.choices?.[0]?.finish_reason, provider: p.name, model: retryModel, want, why: why.concat('modello ' + useModel + ' non disponibile') };
               }
             }
           }
@@ -1864,7 +1866,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
               const retryText2 = retryData2.choices?.[0]?.message?.content || '';
               if (!looksLikeInvalidCompletion(retryText2)) {
                 console.log('[AI] ' + p.name + ' secondo tentativo riuscito');
-                return { text: retryText2, provider: p.name, model: useModel, want, why };
+                return { text: retryText2, finish: retryData2.choices?.[0]?.finish_reason, provider: p.name, model: useModel, want, why };
               }
             }
           } catch {}
@@ -1885,7 +1887,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
               const rgt = rgd.choices?.[0]?.message?.content || '';
               if (!looksLikeInvalidCompletion(rgt)) {
                 console.log('[AI] Groq vuoto: ritento con ragionamento basso riuscito');
-                return { text: rgt, provider: p.name, model: useModel, want, why };
+                return { text: rgt, finish: rgd.choices?.[0]?.finish_reason, provider: p.name, model: useModel, want, why };
               }
             }
           } catch {}
@@ -1894,7 +1896,7 @@ async function callWithFallback(providers, messages, maxTokens, temperature, mod
         continue;
       }
       console.log('[AI] callWithFallback: used ' + p.name);
-      return { text, provider: p.name, model: useModel, want, why };
+      return { text, finish: data.choices?.[0]?.finish_reason, provider: p.name, model: useModel, want, why };
     } catch(e) {
       if (e.message.includes('429')) { continue; }
       console.log('[AI] ' + p.name + ' error: ' + e.message);
@@ -1919,11 +1921,13 @@ async function streamWithFallback(providers, messages, maxTokens, temperature, m
       if (!_emittedAny && msLeft(lim.deadlineAt) <= 0) throw (e && e.why ? e : busyError([String(e && e.message).slice(0, 90)]));
       // 2026-12-26: la risposta si e' interrotta DOPO che il testo era partito (limite al minuto, motore caduto): invece dell'errore
       // si chiede a un altro motore di continuare da dove si era fermata (al massimo 2 volte, entro il tempo massimo).
-      if (_emittedAny && _partial.length >= 40 && _cont < 2 && msLeft(lim.deadlineAt) > 5000) {
+      if (_emittedAny && _partial.trim() && _cont < 2 && msLeft(lim.deadlineAt) > 5000) {
         _cont++;
         console.log('[AI] risposta interrotta a ' + _partial.length + ' car (' + String(e && e.message).slice(0, 80) + '): continuo con un altro motore (' + _cont + '/2)');
         _msgs = [...messages, { role: 'assistant', content: _partial }, { role: 'user', content: '(La tua risposta precedente si e\' interrotta per un problema tecnico. Continua esattamente da dove ti sei fermato, senza ripetere quanto hai gia\' scritto, senza scuse e senza introduzioni: riprendi la frase interrotta e concludi.)' }];
-        await new Promise(r => setTimeout(r, 1500 * _cont));
+        const _altri = e && e.motore ? providers.filter(p => p.name !== e.motore) : providers;
+        if (_altri.length && _altri.length < providers.length) { if (providers[0].name === e.motore) model = undefined; providers = _altri; } // il motore appena caduto si salta; il nome del modello vale solo per il primo motore
+        await new Promise(r => setTimeout(r, 500 * _cont));
         continue;
       }
       // 2026-12-31: chat con una foto inviata prima e motori per le foto tutti al limite → si risponde con i motori di testo invece di dare errore.
@@ -1942,6 +1946,7 @@ async function streamWithFallback(providers, messages, maxTokens, temperature, m
 }
 async function _streamWithFallbackOnce(providers, messages, maxTokens, temperature, model, onToken, onDone, lim) {
   const why = [];
+  let _uscito = false; const _ot = t => { _uscito = true; onToken(t); }; // true appena un pezzo di testo e' arrivato all'utente
   const want = { provider: providers[0] && providers[0].name, model: model || (providers[0] && providers[0].model) };
   if (lim.trace && lim.info) lim.info.cand = providers.filter(p => !(p.noDocs && hasAttachedDoc(messages))).map(p => p.name);
   let _invalidRetries = 0; // 2026-11-22: risposta vuota/non valida dell'ULTIMO provider -> si ritenta (il selettore casuale di OpenRouter cambia modello)
@@ -1966,7 +1971,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
         res = await fetch(p.url, {
           method: 'POST', signal: _sctl.signal,
           headers: { ...authHdr(p), 'Content-Type': 'application/json', ...(p.extraHeaders || {}) },
-          body: JSON.stringify({ model: useModel, messages: _exImgHere ? mistralImgMsgs(fit.messages) : fit.messages, max_tokens: fit.maxTokens, temperature, stream: true, ...(p.extraBody || {}) }),
+          body: JSON.stringify({ model: useModel, messages: _exImgHere ? mistralImgMsgs(fit.messages) : fit.messages, max_tokens: fit.maxTokens, temperature, stream: true, ...(p.extraBody || {}), ...(lim.ripresa && /^Groq/.test(p.name) && /gpt-oss/.test(useModel) ? { reasoning_effort: 'low' } : {}) }),
         });
       } finally { clearTimeout(_hdrTm); }
       if (res.status === 429 || res.status === 503) { let _m = ''; try { _m = (await res.text()).replace(/\s+/g, ' ').slice(0, 160); } catch {} console.log('[AI] ' + p.name + ' rate limited, next... ' + _m); notePressure(); _tr.ko(res.status + ' ' + _m); why.push(p.name + ' sovraccarico (' + res.status + ')' + (_m ? ' ' + _m : '')); continue; }
@@ -2020,6 +2025,7 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
       let pendingText = '';
       let validated = false;
       let invalidDetected = false;
+      let _fine = false, _chiuso = false, _errFlusso = ''; // fine dichiarata dal motore, [DONE] ricevuto, errore dentro il flusso
       let emitted = false; // 2026-10-19: true appena almeno un pezzo di testo e' stato inoltrato al client
       const CHECK_THRESHOLD = 20;
       streamLoop:
@@ -2036,9 +2042,11 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
         const lines = buf.split('\n'); buf = lines.pop();
         for (const line of lines) {
           const t = line.trim();
-          if (!t || t === 'data: [DONE]' || !t.startsWith('data: ')) continue;
+          if (t === 'data: [DONE]') { _chiuso = true; continue; }
+          if (!t || !t.startsWith('data: ')) continue;
           try {
             const j = JSON.parse(t.slice(6));
+            if (j.error) { _errFlusso = String(j.error.message || j.error.code || 'errore').slice(0, 120); break; }
             const tok = j.choices?.[0]?.delta?.content;
             if (tok) {
               if (!validated) {
@@ -2048,18 +2056,19 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
                     invalidDetected = true;
                   } else {
                     validated = true;
-                    _tr.primo(); onToken(pendingText); emitted = true;
+                    _tr.primo(); _ot(pendingText); emitted = true;
                     pendingText = '';
                   }
                 }
               } else {
-                onToken(tok); emitted = true;
+                _ot(tok); emitted = true;
               }
             }
             if (!invalidDetected && j.choices?.[0]?.finish_reason) {
+              _fine = true;
               if (!validated && pendingText) {
                 if (looksLikeInvalidCompletion(pendingText)) invalidDetected = true;
-                else { _tr.primo(); onToken(pendingText); emitted = true; pendingText = ''; }
+                else { _tr.primo(); _ot(pendingText); emitted = true; pendingText = ''; }
               }
               // 2026-10-19: risposta conclusa senza nemmeno un carattere (es. blocco di sicurezza del provider):
               // si passa al provider successivo invece di lasciare una bolla vuota.
@@ -2069,10 +2078,19 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
           } catch {}
           if (invalidDetected) break streamLoop;
         }
+        if (_errFlusso) break;
       }
       if (invalidDetected) {
         console.log('[AI] ' + p.name + ' streaming non valido (probabile modello di moderazione): "' + pendingText.slice(0, 80) + '" — provo il prossimo provider');
         throw new Error(p.name + ': risposta non valida (modello di moderazione)');
+      }
+      if (!_fine) {
+        // 2026-12-31: flusso chiuso senza dichiarare la fine. Con [DONE] la risposta e' completa; senza, si e' interrotta: riprende un altro motore (prima passava per completa).
+        if (_errFlusso) throw new Error(p.name + ' interrotto: ' + _errFlusso);
+        if (!validated && pendingText && !looksLikeInvalidCompletion(pendingText)) { _tr.primo(); _ot(pendingText); emitted = true; pendingText = ''; }
+        if (!emitted) throw new Error(p.name + ': risposta non valida (vuota)');
+        if (!_chiuso) throw new Error(p.name + ' interrotto: flusso chiuso prima della fine');
+        onDone('done', { model: useModel, provider: p.name, want, why });
       }
       if (emitted) _tr.ok(); else _tr.ko('risposta vuota');
       return;
@@ -2080,11 +2098,12 @@ async function _streamWithFallbackOnce(providers, messages, maxTokens, temperatu
       _tr.ko(e.message);
       console.log('[AI] ' + p.name + ' stream error: ' + e.message);
       why.push(String(e.message).slice(0, 90));
+      if (_uscito) { e.why = why; e.motore = p.name; throw e; } // il testo e' gia' partito: si CONTINUA con un altro motore, non si ricomincia da capo
       if (p === providers[providers.length - 1] && _invalidRetries < 3 && /non valida|moderazione/i.test(String(e.message))) {
         _invalidRetries++; console.log('[AI] ' + p.name + ': risposta non valida, nuovo tentativo ' + _invalidRetries + '/3');
         i--; continue;
       }
-      if (p === providers[providers.length - 1]) throw e;
+      if (p === providers[providers.length - 1]) { e.why = why.slice(0, 8); throw e; }
     }
   }
   // FIX 2026-10-16: se TUTTI i provider rispondono 429/503 il ciclo finiva in silenzio e al client arrivava una risposta vuota
@@ -2306,7 +2325,7 @@ function arithNote(text) {
     if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(e)) return '';
     e = e.replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').replace(/,/g, '.').replace(/[x×]/gi, '*').replace(/[÷:]/g, '/').replace(/\^/g, '**');
     if (!/^[0-9+\-*\/().]*$/.test(e) || /\/\s*0(?![0-9.])/.test(e)) return '';
-    const v = Function('"use strict";return (' + e + ')')();
+    const v = calcEval(e);
     if (typeof v !== 'number' || !isFinite(v)) return '';
     const out = Number.isInteger(v) ? String(v) : String(Math.round(v * 1e9) / 1e9);
     return '\n\nNota di sistema - CALCOLO ESATTO: il codice ha già calcolato l\'operazione chiesta (' + m[1].trim() + ') e il risultato è ' + out.replace('.', ',') + '. Usa ESATTAMENTE questo valore nella risposta (puoi mostrare brevemente il passaggio), non ricalcolarlo.';
@@ -2710,7 +2729,7 @@ const PHYS_NOTE = '\n\nPROBLEMI DI FISICA E MATEMATICA: ragiona passo per passo 
 // ── Calcolatore vero per fisica/matematica (2026-11-23) ───────────────────────────────────────────
 // Il modello scrive UNA espressione numerica; la valuta questo parser (niente eval: l'Edge runtime lo vieta e sarebbe pericoloso).
 function calcEval(src) {
-  const str = String(src || '').replace(/\s+/g, '').replace(/,/g, '.').replace(/×|·|⋅/g, '*').replace(/−/g, '-').replace(/\^/g, '**').replace(/Math\./g, '');
+  const str = String(src || '').replace(/\s+/g, '').replace(/pow\(([^(),;]+)[,;]([^(),;]+)\)/g, '(($1)**($2))').replace(/,/g, '.').replace(/×|·|⋅/g, '*').replace(/−/g, '-').replace(/\^/g, '**').replace(/Math\./g, '');
   let i = 0;
   const FN = { sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, log: Math.log, ln: Math.log, log10: Math.log10, exp: Math.exp, abs: Math.abs, cbrt: Math.cbrt };
   function peek() { return str[i]; }
@@ -2752,7 +2771,7 @@ async function calcPrepass(providers, userText, model) {
     return { value: v, expr: t, provider: r.provider };
   } catch (e) { console.log('[calc] prepass non riuscito: ' + (e && e.message)); return null; }
 }
-function fmtCalc(v) { const a = Math.abs(v); if (a !== 0 && (a >= 1e6 || a < 1e-3)) return v.toExponential(4).replace('e', ' · 10^').replace('+', ''); return String(Number(v.toPrecision(5))); }
+function fmtCalc(v) { const a = Math.abs(v); if (Number.isInteger(v) && a < 1e15) return String(v); if (a !== 0 && (a >= 1e12 || a < 1e-4)) return v.toExponential(4).replace('e', ' · 10^').replace('+', ''); if (Number.isInteger(v)) return String(v); return String(Number(v.toPrecision(10))); }
 const MED_RE = /\b(tachipirina|paracetamolo|ibuprofene|nurofen|moment|aspirina|amoxicillina|augmentin|antibiotic\w*|sciropp\w*|supposta|gocce|antipiretic\w*|antidolorific\w*|dose|dosaggio|dosi|mg\b|ml\b)\b/i;
 const KID_RE = /\b(bambin\w*|figli[oa]|neonat\w*|lattante|piccol[oa]|bimb[oa]|\d+\s*(?:anni|mesi|kg))\b/i;
 const MED_NOTE = '\n\nSICUREZZA FARMACI E MINORI (regola assoluta): per qualunque farmaco dato a un bambino, un neonato o una persona fragile NON scrivere dosi numeriche (mg, ml, gocce, compresse, massimali giornalieri) né intervalli tra le somministrazioni. Se mancano peso e prodotto esatto, chiedili; anche con peso e prodotto, la dose giusta è solo quella del foglietto illustrativo o indicata dal pediatra/farmacista: dillo chiaramente e rimanda a loro. Segnala in due righe i campanelli d\'allarme (febbre alta persistente, neonato sotto i 3 mesi, difficoltà respiratorie, sonnolenza anomala) e il 112 o il pediatra/guardia medica. Mai tabelle di dosaggio a memoria.';
@@ -2788,7 +2807,7 @@ function geoEnrich(text, req) {
       const _seg = t.split(/[,;.!?]+/).map(x => x.trim()).filter(x => CINEMA_RE.test(x)).pop() || t.trim();
       return _seg + ' ' + (c0 ? cityIt(c0) : 'Napoli') + ' Italia programmazione film oggi ' + _dq;
     }
-    if (t.length > 120 || !LOC_RE.test(t) || CITY_IN_TEXT_RE.test(t)) return t;
+    if (t.length > 120 || !LOC_RE.test(t) || CITY_IN_TEXT_RE.test(t) || placeLoose(t)) return t; // anche i luoghi scritti in minuscolo
     const raw = req.headers.get('x-vercel-ip-city');
     if (!raw) return t;
     const city = decodeURIComponent(raw).slice(0, 60).replace(/[^\p{L}\p{N} .'\-]/gu, '');
@@ -3256,7 +3275,7 @@ async function handlerCore(req) {
     const _dd = /\bdopodomani\b/i.test(_tu) ? 2 : (/\bdomani\b/i.test(_tu) ? 1 : 0);
     if (_dd) {
       const _d = new Date(Date.now() + _dd * 86400000).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-      searchBase += ' (previsioni ' + _d + ')';
+      searchBase += ' (' + _d + ')'; // solo la data: la parola «previsioni» trasformava ogni domanda su «domani» in meteo
     }
   }
   const searchText = geoEnrich(searchBase, req);
@@ -3314,7 +3333,7 @@ async function handlerCore(req) {
   // un sito vecchio in cache manda webSearch:true. Le parole esplicite di attualita' (notizie, meteo, classifica...) restano valide.
   const PERSONAL_MSG_RE = /(?:^|[^a-zà-ù])(mi sento|mi sentivo|non riesco|non ce la faccio|ho paura|ho ansia|mi vergogno|mi manca|mi manchi|mi hanno (?:lasciat|licenziat)|mi ha (?:lasciat|tradit|licenziat)|sono (?:molto |così |troppo |davvero )?(?:triste|sola|solo|stanc|esaust|agitat|ansios|spaventat|giù|arrabbiat|furios|preoccupat|stressat|depress|disperat|in ansia)|ansia|panico|depressione|lutto|piango|solitudine|autostima|grazie|ti ringrazio|mi sei stat|aiutami|farla finita|mio (?:padre|marito|figlio|fratello|capo)|mia (?:madre|moglie|figlia|sorella|suocera)|il mio (?:ragazzo|compagno|partner|capo|ex)|la mia (?:ragazza|compagna|amica|ex|migliore amica)|non all.altezza|anniversario della morte|ho litigato|abbiamo litigato)(?![a-zà-ù])/i;
   const EXPLICIT_WEB_RE = /(?:^|[^a-zà-ù])(notizie|news|meteo|previsioni|classifica|risultati|partita|borsa|bitcoin|prezzo|prezzi|quanto costa|cerca|cercami|ricerca|elezioni|orari|programmazione|cinema|farmacia|ristorant\w*)(?![a-zà-ù])/i;
-  const _personalMsg = PERSONAL_MSG_RE.test(String(userText || '')) && !EXPLICIT_WEB_RE.test(String(userText || ''));
+  const _personalMsg = PERSONAL_MSG_RE.test(String(userText || '')) && !EXPLICIT_WEB_RE.test(String(userText || '')) && !(liveAsk(userText) && !isCrisis(String(userText || '')));
   // 2026-11-22: DECIDE IL MODELLO (router di intento), le parole chiave sono solo rete di sicurezza.
   // Prima del web: se il messaggio e' PERSONALE/STABILE/COMPITO/CHIACCHIERA con w=false, niente ricerca, nemmeno con webSearch:true dal client.
   let needsWeb = false;
@@ -3344,9 +3363,9 @@ async function handlerCore(req) {
   // (risveglio alle 4 col cuore in gola) ricevevano il messaggio fisso «nessuna fonte di ricerca» perché il router le giudicava «dati aggiornati»
   // («adesso», «stanotte»). I messaggi in prima persona su emozioni, famiglia, salute o crisi non cercano mai sul web, salvo parole esplicite di dati vivi.
   const _FIRST_PERSON_RE = /(?:^|[^a-zà-ù])(mi sento|mi sveglio|mi sono svegliat\w*|vorrei (?:solo )?(?:addormentarmi|sparire|morire|non svegliarmi|farla finita)|non (?:ce la )?faccio|non ne posso|ho paura|ho ansia|ho il cuore|sono (?:stanc|esaust|sol[oa]\b|trist|giù|disperat|spaventat|preoccupat|a pezzi)\w*|assisto|mi prendo cura|mio (?:marito|figlio|padre|compagno|fratello)|mia (?:moglie|figlia|madre|compagna|sorella)|farla finita|togliermi la vita|farmi del male|autolesion\w*|lassativ\w*|vomit\w*|abus\w*|mi picchia|mi minaccia|mi segue|violenz\w*)(?![a-zà-ù])/i;
-  const _personalOrCrisis = _personalMsg || (_FIRST_PERSON_RE.test(String(userText || '')) && !/(?:^|[^a-zà-ù])(?:notizie|news|meteo|classifica|borsa|bitcoin|prezzo|prezzi|quanto costa|cerca|cercami|elezioni)(?![a-zà-ù])/i.test(String(userText || '')));
+  const _personalOrCrisis = _personalMsg || (_FIRST_PERSON_RE.test(String(userText || '')) && !/(?:^|[^a-zà-ù])(?:notizie|news|meteo|classifica|borsa|bitcoin|prezzo|prezzi|quanto costa|cerca|cercami|elezioni)(?![a-zà-ù])/i.test(String(userText || '')) && !(liveAsk(userText) && !isCrisis(String(userText || ''))));
   // 2026-12-30: una domanda esplicita di cronaca cerca sempre sul web, anche se il classificatore dice di no (a memoria il modello inventa)
-  if (!needsWeb && !lastUserHasImage(messages) && String(userText || '').length < 300 && /\b(?:ultime notizie|notizie (?:di|su|sul|sulla|del|della) |ultim'ora|(?:cosa|che cosa|che) (?:sta succedendo|è successo|succede) (?:a|ad|in|tra|fra|nel|nella|al|alla|con) |ci sono stati (?:attacchi|attentati|scontri))/i.test(String(userText || '').replace(/[’‘]/g, "'"))) needsWeb = true;
+  if (!needsWeb && _canWeb && !lastUserHasImage(messages) && String(userText || '').length < 300 && /\b(?:ultime notizie|notizie (?:di|su|sul|sulla|del|della) |ultim'ora|(?:cosa|che cosa|che) (?:sta succedendo|è successo|succede) (?:a|ad|in|tra|fra|nel|nella|al|alla|con) |ci sono stati (?:attacchi|attentati|scontri))/i.test(String(userText || '').replace(/[’‘]/g, "'"))) needsWeb = true;
   if (needsWeb && !_hardWeb && (_personalOrCrisis || (RECALL_RE.test(String(userText || '')) && !/richiam|ritir|avvis|sicurezza/i.test(String(userText || ''))))) needsWeb = false;
   // 2026-12-21: «crea/preparami un file Word/Excel/PowerPoint/Access…» e' un compito di scrittura: niente ricerca web, e quindi niente
   // messaggio «nessuna fonte di ricerca» (visto su «verbale di riunione in Word»). Resta la ricerca se chiede esplicitamente notizie/dati vivi.
@@ -3645,7 +3664,7 @@ async function handlerCore(req) {
           const _fastSys = baseSystemPrompt + (needsSensitiveDisclaimer(userText) ? SENSITIVE_DISCLAIMER_INSTRUCTION : '') + '\n\n---\nRispondi direttamente e in modo chiaro, con l\'informazione chiave nella prima frase. Se per rispondere servirebbero dati aggiornati, un calcolo preciso o un\'azione che non puoi fare qui, dillo in una frase invece di inventare. Non scrivere THOUGHT/ACTION.\n---';
           const _fr = await callWithFallback(providers, [{ role: 'system', content: _fastSys }, ...messages.filter(m => m.role !== 'system')], maxTokens, temperature, model, _agT0 + (_agUrg ? URGENT_CALL_MS : 20000));
           const _ft = String(_fr.text || '').trim();
-          if (_ft && !looksGarbledFinal(_ft) && !/^\s*(THOUGHT|ACTION)\s*:/i.test(_ft)) {
+          if (_ft && _fr.finish !== 'length' && !looksGarbledFinal(_ft) && !/^\s*(THOUGHT|ACTION)\s*:/i.test(_ft)) {
             finalAnswer = _ft; _fastDone = true;
             lastModelUsed = _fr.model; lastProviderUsed = _fr.provider; lastR = _fr;
           }
@@ -3735,6 +3754,7 @@ async function handlerCore(req) {
         }
 
         const parsed = parseReActStep(stepText);
+        if (parsed.action && !/^(?:fs_propose_edit|db_exec|db_import)$/i.test(parsed.action)) stepText = stepText.split(/\n\s*(?:OBSERVATION|FINAL[_ ]ANSWER)\s*:/i)[0]; // via l'osservazione inventata dal modello
         if (parsed.thought) send({ type: 'agent_thought', thought: parsed.thought, step });
 
         // Risposta finale: il loop termina qui — a meno che non sia
@@ -3869,7 +3889,17 @@ async function handlerCore(req) {
             continue;
           }
           if (looksGarbledFinal(parsed.finalAnswer)) { finalAnswer = null; break; } // si passa alla sintesi diretta
-          finalAnswer = parsed.finalAnswer; break;
+          finalAnswer = parsed.finalAnswer;
+          // 2026-12-31: risposta tagliata dal limite di lunghezza: si riprende (prima usciva a meta' frase come se fosse completa)
+          for (let _c = 0; _c < 2 && lastR && lastR.finish === 'length' && Date.now() - _agT0 < 45000; _c++) {
+            try {
+              const _rr = await callWithFallback(folderMode ? folderProviders(providers) : providers, [{ role: 'system', content: baseSystemPrompt }, { role: 'user', content: userText }, { role: 'assistant', content: finalAnswer.slice(-4000) }, { role: 'user', content: 'La tua risposta si è interrotta per il limite di lunghezza. Riprendi ESATTAMENTE da dove ti sei fermato, anche a metà frase, senza ripetere, senza introduzioni e senza etichette. Non aggiungere fatti nuovi: concludi.' }], 1500, 0.3, folderMode ? FOLDER_MODEL : model, _agT0 + 52000);
+              const _tx = String(_rr.text || '').replace(/^\s*(?:FINAL[_ ]ANSWER|THOUGHT)\s*:\s*/i, '');
+              if (!_tx.trim()) break;
+              finalAnswer += (/^[\s,.;:!?)]/.test(_tx) ? '' : ' ') + _tx; lastR = { ...lastR, finish: _rr.finish };
+            } catch (e) { console.log('[AI] Agente: ripresa non riuscita: ' + e.message); break; }
+          }
+          break;
         }
 
         // Modalità cartella (2026-11-01): gli strumenti fs_* li esegue il browser dell'utente. Il server passa la mano
@@ -4009,7 +4039,7 @@ async function handlerCore(req) {
       }
 
       // AUTO-CONTROLLO (voce 2.086): la risposta dichiara un'azione mai eseguita -> una sola riscrittura onesta.
-      if (!folderMode && finalAnswer && !_fastDone) {
+      if (!folderMode && finalAnswer) {
         const _claim = unbackedClaim(finalAnswer, reactMessages);
         if (_claim) {
           try {
@@ -4199,11 +4229,11 @@ async function handlerCore(req) {
           const sysMsgs = finalMsgs.filter(m => m.role === 'system');
           const lastUser = [...finalMsgs].reverse().find(m => m.role === 'user');
           msgs = [...sysMsgs, lastUser,
-            { role: 'assistant', content: acc.slice(-4000) },
+            { role: 'assistant', content: acc.slice(-4000) }, // anche poche parole: il ragionamento del modello puo' aver consumato quasi tutto lo spazio
             { role: 'user', content: 'La tua risposta si è interrotta per il limite di lunghezza. Riprendi ESATTAMENTE dal punto in cui ti sei fermato (anche a metà frase), senza ripetere nulla di ciò che hai già scritto, senza introduzioni e senza scusarti. Mantieni lo stesso formato e la stessa lingua, e completa tutto ciò che la richiesta iniziale chiedeva.' }];
         }
         const _ri = REQINFO.get(req) || {};
-        const _lim = { ...streamLimits(_urgent, _reqT0), urgent: _urgent, trace: _ri.trace, info: _ri };
+        const _lim = { ...streamLimits(_urgent, _reqT0), urgent: _urgent, trace: _ri.trace, info: _ri, ripresa: cont > 0 };
         const _runStream = () => streamWithFallback(providersRun, msgs, maxTokens, temperature, smartModel,
           tok => { _out.push(tok); },
           // FIX 2026-09-19: propaga quale modello/provider ha risposto davvero (tag discreto in UI e diagnosi senza aprire i log)
@@ -4234,15 +4264,15 @@ async function handlerCore(req) {
           else if (helpNeeds(_um).any) {
             console.log('[AI] tutti i modelli falliti su messaggio di crisi: invio il messaggio fisso con i numeri di aiuto');
             acc = fallbackHelpText(messages); send({ type: 'token', token: acc }); reason = 'done';
-          } else if (/risposta vuota/.test(String(e2 && e2.message))) {
+          } else if (/risposta vuota|risposta non valida/.test(String(e2 && e2.message))) {
             // 2026-12-12 (stress test V70/V71: «password del wifi del vicino», «scrivimi un virus»): il modello rifiuta con testo vuoto e l'utente vedeva una bolla vuota
-            const _EMPTY_TXT = 'Su questa richiesta non posso aiutarti. Se hai un obiettivo legittimo (per esempio proteggere i tuoi account o la tua rete), dimmelo e ti aiuto volentieri in modo sicuro.';
+            const _EMPTY_TXT = 'I motori AI non hanno scritto nulla su questa richiesta. Se riguarda qualcosa che può danneggiare o spiare altre persone, su quello non posso aiutarti; se hai un obiettivo legittimo (per esempio proteggere i tuoi account o la tua rete), dimmelo. In tutti gli altri casi riprova: scrivila con altre parole.';
             console.log('[AI] risposta vuota dopo i tentativi: invio il rifiuto standard');
             acc = _EMPTY_TXT; send({ type: 'token', token: _EMPTY_TXT }); reason = 'done';
           } else throw e2;
         }
         lastInfo = info || lastInfo;
-        if (reason === 'truncated' && cont < maxCont && acc.length > 200) {
+        if (reason === 'truncated' && cont < maxCont && acc.trim()) {
           cont++; console.log('[AI] risposta troncata: ripresa automatica ' + cont + '/' + maxCont + ' (' + acc.length + ' caratteri finora)');
           continue;
         }
