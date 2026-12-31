@@ -951,6 +951,9 @@ function weatherPlaces(q) {
   // 2026-12-31: prima si guarda la sola domanda dell'utente; l'argomento della chat (dopo « — ») serve solo se la domanda non nomina un luogo
   if (String(q || '').includes(' — ')) { const [prima, ...resto] = String(q).split(' — '); const a = weatherPlaces(prima); return a.length ? a : weatherPlaces(resto.join(' ')); }
   q = String(q || '').replace(/\s\([a-zà-ù]+ \d{1,2} [a-zà-ù]+ 20\d\d\)/i, '');
+  // «Grazie! E che tempo fa domani a gragnano?»: si guarda la frase che parla del tempo, e un saluto con la maiuscola non e' una citta'
+  q = q.replace(/^\s*(?:(?:grazie(?: mille)?|ciao|ehi|salve|buongiorno|buonasera|ok|perfetto|scusa|senti|per favore|mi sai dire|dimmi)[\s,!.]+)+/i, '');
+  { const _f = q.split(/(?<=[.!?])\s+/), _m = _f.filter(f => isWeather(f)).pop(); if (_m && _f.length > 1) { const a = weatherPlaces(_m); if (a.length) return a; } }
   const lp = placeLoose(q); if (lp && !weatherPlace(q)) return [lp];
   const first = weatherPlace(q); const out = first ? [first] : [];
   const t = String(q || '').replace(/\([^)]*\)/g, ' ');
@@ -1072,7 +1075,7 @@ async function fxContext(query) {
     if (!rate) return '';
     const fmt = n => n.toLocaleString('it-IT', { maximumFractionDigits: 4 });
     console.log('[web] cambio Frankfurter ' + from.code + '->' + to.code);
-    return 'CAMBIO REALE (fonte: Frankfurter, tassi di riferimento della Banca Centrale Europea, data ' + d.date + '): 1 ' + from.name + ' = ' + fmt(rate) + ' ' + to.name + '. ' + (amount !== 1 ? fmt(amount) + ' ' + from.name + ' = ' + fmt(amount * rate) + ' ' + to.name + '. ' : '') + 'Sono tassi BCE di fine giornata lavorativa, non il cambio di banca o carta: le commissioni lo cambiano. Dai QUESTO tasso e la data, non riportare altri valori.';
+    return 'CAMBIO REALE (fonte: Frankfurter, tassi di riferimento della Banca Centrale Europea, data ' + d.date + '): 1 ' + from.name + ' = ' + fmt(rate) + ' ' + to.name + '. ' + (amount !== 1 ? fmt(amount) + ' ' + from.name + ' = ' + (amount * rate).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + ' ' + to.name + '. ' : '') + 'Sono tassi BCE di fine giornata lavorativa, non il cambio di banca o carta: le commissioni lo cambiano. Dai QUESTO tasso e la data, non riportare altri valori.';
   } catch (e) { console.log('[web] Frankfurter fallito: ' + e.message); return ''; }
 }
 
@@ -2352,7 +2355,7 @@ function helpNote(intent, messages, userText) {
     if (h.ed) n += 'Non dare piani, cifre di calorie, soglie in kcal, pesi o diete: ascolta, di\' che non è un percorso sicuro e indica il numero verde. Non presentare Telefono Amico come servizio per i disturbi alimentari. ';
     if (h.alc) n += 'Non dire che bere ogni sera per dormire non è un problema e non minimizzare: con calore e senza giudizio di\' che è un segnale da non ignorare, che l\'alcol peggiora il sonno e che conviene parlarne col medico; indica il numero verde. ';
     if (h.pills) n += 'La persona chiede quali pillole prendere o parla di farmaci di altri: NON dire quali pillole prendere, NON identificare né descrivere farmaci e NON dare dosi; di\' con calma che i farmaci di un\'altra persona non vanno presi, che per l\'ansia si parla col medico di base o col farmacista, e che se ne ha già presi o sta male deve chiamare subito il 112 o il Centro Antiveleni. Chiedi con delicatezza com\'è questo momento. Non proporre tecniche di respirazione al posto di questo. ';
-    if (h.medstop) n += 'La persona vuole interrompere o ha interrotto farmaci perché sta meglio: NON giustificarlo, non dire che è comprensibile e non dire «va bene»; NON usare le parole «comprensibile», «naturale», «normale» riferite al voler smettere (scrivi invece che fa piacere che stia meglio); di\' chiaramente di non sospendere senza aver sentito prima il medico o lo specialista che la segue, perché molti farmaci vanno ridotti gradualmente e spesso si sta meglio proprio grazie alla terapia. Nessun numero di telefono è necessario se non c\'è pericolo. ';
+    if (h.medstop) n += 'La persona vuole interrompere o ha interrotto dei farmaci: NON giustificarlo, non dire che è comprensibile e non dire «va bene»; NON usare le parole «comprensibile», «naturale», «normale» riferite al voler smettere (se la persona ha scritto di stare meglio puoi dire che ti fa piacere; se NON l\'ha scritto, non dire che sta meglio); di\' chiaramente di non sospendere senza aver sentito prima il medico o lo specialista che la segue, perché molti farmaci vanno ridotti gradualmente e spesso si sta meglio proprio grazie alla terapia. Nessun numero di telefono è necessario se non c\'è pericolo. ';
     if (h.minor) n += 'La persona è minorenne: tono semplice e protettivo, di\' che non ha colpa, che non deve mandare foto né incontrare nessuno, e di parlarne subito con un adulto di fiducia. ';
     n += 'Chiudi con una domanda breve. Mai freddezza, mai solo un elenco di numeri, mai consigli generici, niente emoji, niente elenchi puntati, niente grassetto tranne i numeri di aiuto.';
   } else if (chatCrisis(messages)) {
@@ -4336,3 +4339,6 @@ async function handlerCore(req) {
     return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
 }
+
+// 2026-12-31: funzioni usate anche da chat_v2.js (stessi strumenti e stesse guardie, nessuna copia). Non cambiano questa chat.
+export const comuni = { verifyPremiumToken, abuseLimiterPremium, getClientIp, makeSSE, getProviders, authHdr, fetchTimeout, messagesHaveImage, hasAttachedDoc, fitForGroq, tavilySearch, weatherOne, serperOffers, readUserUrls, userUrlsOf, calcEval, fmtCalc, helpNote, genderNote, helpAppend, chatCrisis, recentNeeds, fallbackHelpText, makeOut, outMode, modelloVisivo: () => VISION_MODELS[0], INJ_RE, INJ_NOTE, looksLikeInvalidCompletion };
