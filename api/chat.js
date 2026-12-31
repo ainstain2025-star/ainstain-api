@@ -4339,3 +4339,6 @@ async function handlerCore(req) {
     return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
 }
+
+// 2026-12-31: funzioni usate anche da chat_v2.js (stessi strumenti e stesse guardie, nessuna copia). Non cambiano questa chat.
+export const comuni = { verifyPremiumToken, abuseLimiterPremium, getClientIp, makeSSE, getProviders, authHdr, fetchTimeout, messagesHaveImage, hasAttachedDoc, fitForGroq, tavilySearch, weatherOne, serperOffers, readUserUrls, userUrlsOf, calcEval, fmtCalc, helpNote, genderNote, helpAppend, chatCrisis, recentNeeds, fallbackHelpText, makeOut, outMode, modelloVisivo: () => VISION_MODELS[0], INJ_RE, INJ_NOTE, looksLikeInvalidCompletion };
