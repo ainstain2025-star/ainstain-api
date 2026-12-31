@@ -17,7 +17,7 @@ async function sha8(s) {
 export async function redisPipeline(cmds) {
   const u = URL_(), t = TOK_();
   if (!u || !t) throw new Error('Redis non configurato');
-  const r = await fetch(u.replace(/\/$/, '') + '/pipeline', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(cmds) });
+  const r = await fetch(u.replace(/\/$/, '') + '/pipeline', { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(cmds), signal: AbortSignal.timeout(3000) });
   if (!r.ok) throw new Error('Redis ' + r.status);
   return r.json();
 }
