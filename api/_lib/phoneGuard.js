@@ -4,9 +4,12 @@ const LUNGHI = /(?:\+|00)?\d(?:[\s.\-\/]?\d){6,13}/g, BREVI = /\d{3,5}/g;
 const CHIAMA = /(?:chiam\w*|telefon\w*|numero|compon\w*|contatt\w*|call|dial|appelez|ruf\w*|llama)[^.!?\n]{0,60}$/i;
 // 1/1/2027 (stress test): «un anno luce = 9.460.730.472.580 km» veniva cancellato come telefono inventato.
 const MIGLIAIA = /^[1-9]\d{0,2}(?:\.\d{3}){2,}$/, TEL = /telefon|\btel\b|cellular|chiam|contatt|numero verde|whatsapp|centralino|\bsms\b|inoltr|segnal|\bcall\b|\bphone\b/i;
+// «384 400 000 metri»: gruppi di tre con spazi, seguiti da un'unita' di misura o da cio' che si conta.
+const SPAZI = /^[1-9]\d{0,2}(?:\s\d{3}){2,}$/, UNITA = /^(?:[.,]\d+)?[\s*]*(?:k?m\b|k?m[²³]|metri|chilometri|miglia|abitanti|persone|di\s|euro|€|\$|dollari|anni|secondi|kg\b|tonnellate|volte|stelle|W\b|J\b)/i;
 // severo = true (persona in pericolo): ogni numero lungo non verificato si toglie. Altrimenti solo cio' che ha l'aria di un telefono.
 const sembraTel = (m, frase, severo) => {
   const t = m.trim(), n = solo(t);
+  if (SPAZI.test(t) && !TEL.test(frase) && UNITA.test(frase.slice(frase.indexOf(t) + t.length))) return false;
   if (MIGLIAIA.test(t) && !/^(?:800|803|840|848|892|899)\./.test(t)) return TEL.test(frase) && /^3\d/.test(t) && n.length === 10;
   return severo || TEL.test(frase) || /^(?:\+|00)/.test(t) || (/^(?:0\d|3\d|80[03]|84[08]|89[29])/.test(n) && n.length >= 8 && n.length <= 11 && /[\s\-\/]/.test(t));
 };
