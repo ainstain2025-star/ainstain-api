@@ -1,5 +1,16 @@
 # Verifica catalogo LLM
 
+## 2027-01-01 (rispetto ai dati del 2026-12-26)
+Verifica parziale: `aggiornato` resta 2026-12-03 perche' OpenRouter (provider in uso) non e' stato riverificato: la pagina ufficiale disponibile e' una copia del 5/11/2026 con la commissione non leggibile.
+- **SambaNova (CAMBIO IMPORTANTE)**: la pagina ufficiale dei limiti non cita piu' un piano Free; a tutti si applica il Developer Tier e servono metodo di pagamento e crediti (senza: HTTP 402). Limiti 60 richieste/min, 12.000/giorno per modello, 20M token/giorno; modelli gpt-oss-120b e gemma-4-31B-it, entrambi preview. Prima: gratuito 20 richieste/giorno. Testo della riga 2 allineato (ver invariata).
+- **Gemini (pagina prezzi ufficiale, letta in parte)**: gratuiti 3.8 Flash, 3.6 Flash (ora confermato), 3.5 Flash-Lite, 3.1 Flash-Lite, Gemma 4; 3.1 Pro no. Lo sconto su 3.8 Flash e 3.6 Flash e' terminato il 31/12: dal 1/1/2027 $1.50/$7.50. Argon e 3.5 Flash non trovati nella parte letta: non riverificati.
+- **Cerebras**: invariato; aggiunti limiti Developer (gpt-oss-120b 1.000 richieste/min, 500.000 token/min) e token totali 90.000/min in prova.
+- **Groq, Cloudflare, Mistral**: riconfermati, nessun cambio (Groq 10 richieste/min e 100/giorno; Cloudflare 10.000 neuron/giorno, $0.011/1.000; Mistral Free senza uso API, 402).
+- **Z.ai**: pagina letta e' una copia del 27/10/2026; GLM-5.4 non compare. Ver invariata.
+- **Non verificati**: OpenRouter, altre righe non in uso. Nuovi modelli gratuiti: nessuno confermato (Gemma 4 gratuito su Gemini API). Ritirati: nessuno nuovo.
+- Nota: alcune pagine sono copie memorizzate, datate nel testo.
+
+
 ## 2026-12-26 (rispetto ai dati del 2026-12-03)
 Verifica parziale: `aggiornato` resta 2026-12-03 perche' OpenRouter, SambaNova e Google Gemini non sono stati riverificati del tutto.
 - Riverificati su pagine ufficiali (ver = 2026-12-26): GroqCloud, Cerebras Inference, Mistral La Plateforme, Cloudflare Workers AI, Z.ai.
