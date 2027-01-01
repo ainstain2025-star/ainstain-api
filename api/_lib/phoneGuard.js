@@ -2,7 +2,15 @@
 const solo = s => String(s).replace(/\D/g, '').replace(/^(?:0039|39)(?=\d{8,})/, '');
 const LUNGHI = /(?:\+|00)?\d(?:[\s.\-\/]?\d){6,13}/g, BREVI = /\d{3,5}/g;
 const CHIAMA = /(?:chiam\w*|telefon\w*|numero|compon\w*|contatt\w*|call|dial|appelez|ruf\w*|llama)[^.!?\n]{0,60}$/i;
-export function cleanPhones(text, allowed) {
+// 1/1/2027 (stress test): «un anno luce = 9.460.730.472.580 km» veniva cancellato come telefono inventato.
+const MIGLIAIA = /^[1-9]\d{0,2}(?:\.\d{3}){2,}$/, TEL = /telefon|\btel\b|cellular|chiam|contatt|numero verde|whatsapp|centralino|\bsms\b|inoltr|segnal|\bcall\b|\bphone\b/i;
+// severo = true (persona in pericolo): ogni numero lungo non verificato si toglie. Altrimenti solo cio' che ha l'aria di un telefono.
+const sembraTel = (m, frase, severo) => {
+  const t = m.trim(), n = solo(t);
+  if (MIGLIAIA.test(t) && !/^(?:800|803|840|848|892|899)\./.test(t)) return TEL.test(frase) && /^3\d/.test(t) && n.length === 10;
+  return severo || TEL.test(frase) || /^(?:\+|00)/.test(t) || (/^(?:0\d|3\d|80[03]|84[08]|89[29])/.test(n) && n.length >= 8 && n.length <= 11 && /[\s\-\/]/.test(t));
+};
+export function cleanPhones(text, allowed, severo = true) {
   const ok = new Set([...(String(allowed).match(LUNGHI) || []), ...(String(allowed).match(/\d{3,5}/g) || [])].map(solo).concat(['112', '113', '115', '118', '117', '114', '1522', '19696', '116117', '116000', '988', '911', '999']));
   let tolti = 0;
   const out = String(text || '').split(/(?<=[.!?])(?=\s+[A-ZÀ-Ú*«"])|(?=\n)/).filter(f => {
@@ -10,6 +18,7 @@ export function cleanPhones(text, allowed) {
     for (const m of senzaLink.match(LUNGHI) || []) {
       const n = solo(m);
       if (/^(?:19|20)\d{2}(?:19|20)?\d{0,4}$/.test(n) || /^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}$/.test(m.trim())) continue; // date
+      if (!sembraTel(m, senzaLink, severo)) continue;
       if (![...ok].some(a => a === n || (a.length > 5 && (n.startsWith(a) || a.startsWith(n))))) { tolti++; return false; }
     }
     for (const m of senzaLink.replace(LUNGHI, ' ').matchAll(BREVI)) if (CHIAMA.test(senzaLink.slice(0, m.index)) && !ok.has(m[0]) && !/^\s*(?:minut|second|metri|km|ore|giorn|volte|%|mg|euro|€|person|ann)/i.test(senzaLink.slice(m.index + m[0].length))) { tolti++; return false; }
