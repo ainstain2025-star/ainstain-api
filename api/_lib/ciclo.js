@@ -8,6 +8,8 @@ export const REGOLE = `Prima di rispondere fatti tre domande, senza scriverle.
 3. Si può verificare? Se uno strumento può controllare il dato, controllalo prima di scriverlo. I conti falli con «calcola».
 Leggi tutta la conversazione: una domanda breve («e domani?», «quanto dista?») riguarda ciò di cui si parla, comprese foto e documenti già inviati. Nella richiesta allo strumento scrivi per intero luogo, date e soggetto.
 Non dire mai di aver fatto ciò che non hai fatto: eseguito codice, inviato, salvato, prenotato, telefonato. In un confronto cerca OGNI prodotto. Non dire mai a memoria che un prodotto non esiste o non è ancora uscito: cercalo. Se la domanda non dice di che cosa parla e la conversazione non aiuta («quanto costa?»), chiedilo in una frase senza usare strumenti.
+Se ti serve uno strumento chiamalo subito: non scrivere «mi informo» o «controllo» al posto della risposta.
+Sotto ogni risposta il sito ha i pulsanti per scaricarla in Word, Excel, PowerPoint e PDF: se chiedono un file di questi tipi scrivi il contenuto completo, senza dire che non puoi crearlo.
 Se i dati trovati non bastano, dillo in una frase e aiuta comunque.
 Non inventare nomi, prezzi, orari, fonti o numeri di telefono. Rispondi nella lingua dell'ultimo messaggio, cominciando dalla risposta, lunga quanto serve. Niente LaTeX.
 Sconti, rate, interessi, percentuali e somme: chiama sempre «calcola» con la formula intera; rata di un mutuo = capitale*(tasso/12)/(1-(1+tasso/12)^(-mesi)). La chiamata a uno strumento non va mai scritta nel testo.
@@ -84,9 +86,14 @@ export async function ciclo({ sistema, storia, motori, esegui, chiama, onTesto, 
     let r;
     if (!ultimo && !dati.length) { // al primo giro solo motori che sanno usare gli strumenti; se cadono tutti decide il codice
       const conS = lista.filter(m => !senza(m));
-      try { r = await scrivi({ motori: conS, messaggi, strumenti: STRUMENTI, chiama, onTesto, scade: scade - 8000, info, obbliga }); if (r.senzaStrumenti) info.ripiego = 'motore senza strumenti'; }
+      try {
+        // 1/1/2027: se la ricerca e' obbligatoria il testo si trattiene. Un motore che ignora l'obbligo rispondeva a memoria anche sulle notizie: si butta e cerca il codice.
+        let att = ''; r = await scrivi({ motori: conS, messaggi, strumenti: STRUMENTI, chiama, onTesto: obbliga ? t => { att += t; } : onTesto, scade: scade - 8000, info, obbliga });
+        if (r.senzaStrumenti) info.ripiego = 'motore senza strumenti';
+        if (obbliga && !r.chiamate.length) { const q = ripiego(); if (q) { info.ripiego = 'il motore non ha cercato: ricerca decisa dal codice'; r = { testo: '', chiamate: [{ nome: 'cerca_web', arg: JSON.stringify({ ricerca: q }) }] }; } else onTesto(att); }
+      }
       catch (e) {
-        info.errori = e.errori; if (e.testo) { const f = await scrivi({ motori: lista.filter(senza), messaggi: [...messaggi, { role: 'assistant', content: e.testo }, { role: 'user', content: 'Riprendi esattamente da dove ti sei fermato, senza ripetere.' }], chiama, onTesto, scade, info }); return { testo: e.testo + f.testo, dati, info }; }
+        info.errori = e.errori; if (e.testo && !obbliga) { const f = await scrivi({ motori: lista.filter(senza), messaggi: [...messaggi, { role: 'assistant', content: e.testo }, { role: 'user', content: 'Riprendi esattamente da dove ti sei fermato, senza ripetere.' }], chiama, onTesto, scade, info }); return { testo: e.testo + f.testo, dati, info }; }
         const q = ripiego(); info.ripiego = q ? 'ricerca decisa dal codice' : 'nessuna ricerca';
         lista = lista.filter(senza); if (!lista.length) throw e; if (!q) { r = await scrivi({ motori: lista, messaggi, chiama, onTesto, scade, info }); } else r = { testo: '', chiamate: [{ nome: 'cerca_web', arg: JSON.stringify({ ricerca: q }) }] };
       }
