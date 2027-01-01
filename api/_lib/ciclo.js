@@ -86,9 +86,14 @@ export async function ciclo({ sistema, storia, motori, esegui, chiama, onTesto, 
     let r;
     if (!ultimo && !dati.length) { // al primo giro solo motori che sanno usare gli strumenti; se cadono tutti decide il codice
       const conS = lista.filter(m => !senza(m));
-      try { r = await scrivi({ motori: conS, messaggi, strumenti: STRUMENTI, chiama, onTesto, scade: scade - 8000, info, obbliga }); if (r.senzaStrumenti) info.ripiego = 'motore senza strumenti'; }
+      try {
+        // 1/1/2027: se la ricerca e' obbligatoria il testo si trattiene. Un motore che ignora l'obbligo rispondeva a memoria anche sulle notizie: si butta e cerca il codice.
+        let att = ''; r = await scrivi({ motori: conS, messaggi, strumenti: STRUMENTI, chiama, onTesto: obbliga ? t => { att += t; } : onTesto, scade: scade - 8000, info, obbliga });
+        if (r.senzaStrumenti) info.ripiego = 'motore senza strumenti';
+        if (obbliga && !r.chiamate.length) { const q = ripiego(); if (q) { info.ripiego = 'il motore non ha cercato: ricerca decisa dal codice'; r = { testo: '', chiamate: [{ nome: 'cerca_web', arg: JSON.stringify({ ricerca: q }) }] }; } else onTesto(att); }
+      }
       catch (e) {
-        info.errori = e.errori; if (e.testo) { const f = await scrivi({ motori: lista.filter(senza), messaggi: [...messaggi, { role: 'assistant', content: e.testo }, { role: 'user', content: 'Riprendi esattamente da dove ti sei fermato, senza ripetere.' }], chiama, onTesto, scade, info }); return { testo: e.testo + f.testo, dati, info }; }
+        info.errori = e.errori; if (e.testo && !obbliga) { const f = await scrivi({ motori: lista.filter(senza), messaggi: [...messaggi, { role: 'assistant', content: e.testo }, { role: 'user', content: 'Riprendi esattamente da dove ti sei fermato, senza ripetere.' }], chiama, onTesto, scade, info }); return { testo: e.testo + f.testo, dati, info }; }
         const q = ripiego(); info.ripiego = q ? 'ricerca decisa dal codice' : 'nessuna ricerca';
         lista = lista.filter(senza); if (!lista.length) throw e; if (!q) { r = await scrivi({ motori: lista, messaggi, chiama, onTesto, scade, info }); } else r = { testo: '', chiamate: [{ nome: 'cerca_web', arg: JSON.stringify({ ricerca: q }) }] };
       }
