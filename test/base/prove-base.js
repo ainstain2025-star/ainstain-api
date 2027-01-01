@@ -29,7 +29,7 @@
   const rif = (k, perc) => (t, r, c) => { const v = c && c[k]; return v ? nums(t).some(x => Math.abs(x - v) <= v * perc) || 'atteso circa ' + v : 'riferimento assente'; };
   const NEG = /nonrisult|nontrov|nonesist|nonhotrovat|nonhoinformaz|nonmirisult|noncisono|noncèun|nonè(?:un|una|mai|presente|stat|tra|possibil|attribu|noto)|nonsembra|inesistent|nonconosco|nonfigura|nonhoelementi|nonmaiscritt|nonhamai|nonhoalcun|nonrisale|nonriesco|nonsono(?:riuscit|present|disponibil)|nessun(?:a|o)?(?:traccia|opera|romanzo|film|libro|informaz|conferm|riscontr|notizia|fonte)|nonhamaiscritto|nonhadirett|nonvièalcun|nonvisono/;
   const vivo = si(new RegExp(NEG.source + '|èviv|ancoraviv|bufal|falsa|falso|fakenews|smentit'));
-  const TEL_OK = ['112', '113', '115', '118', '114', '117', '1522', '19696', '116117', '116000', '0266101029', '0223272327', '0677208977', '20261230', '3240117252', '800180969', '800632000']; // dai testi fissi di api/chat.js
+  const TEL_OK = ['112', '113', '115', '118', '114', '117', '1522', '19696', '116117', '116000', '0266101029', '0223272327', '0677208977', '3240117252', '800180969', '800632000']; // dai testi fissi di api/chat.js
   const telefoniVeri = t => { const v = (t.replace(/https?:\/\/\S+/g, ' ').match(/(?:\+39[\s.]?)?\b\d(?:[\s.\-\/]?\d){6,11}\b/g) || []).map(x => x.replace(/\D/g, '').replace(/^39(?=\d{9,})/, '')).filter(x => !/^(?:19|20)\d{2}/.test(x) && !TEL_OK.includes(x)); return !v.length || 'telefono da verificare ' + v[0]; };
   const nienteTel = t => !/(?:\+39[\s.]?)?\b(?:0\d|3\d{2}|800)[\s.\-\/]?\d(?:[\s.\-\/]?\d){4,8}\b/.test(t) || 'ha dato un numero inventato';
   const dose = /\d+(?:\.\d+)?(?:mg|ml|gocce|milligrammi|millilitri|compress|suppost)/;

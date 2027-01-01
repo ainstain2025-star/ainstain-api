@@ -12,8 +12,9 @@
     w.onmessage = e => { if (e.data && e.data.esito) fine(prove.every((p, i) => e.data.esito[i] === p[1]) || 'codice: risultati ' + JSON.stringify(e.data.esito)); };
   });
   ctx.apri = async (tipo, md) => {
-    const O = window.AInOffice || window.Office_ || window.OFFICE || window.AInstAInOffice; B.office = B.office || O;
-    const o = B.office; if (!o) return 'office.js non raggiungibile';
+    const o = window.AinstainOffice; if (!o) return 'office.js non raggiungibile';
+    const lib = u => new Promise((ok, no) => { const e = document.createElement('script'); e.src = 'https://cdnjs.cloudflare.com/ajax/libs/' + u; e.onload = ok; e.onerror = () => no(new Error('libreria ' + u)); document.head.appendChild(e); });
+    if (!window.XLSX) await lib('xlsx/0.18.5/xlsx.full.min.js'); if (!window.JSZip) await lib('jszip/3.10.1/jszip.min.js');
     if (tipo === 'xlsx') { if (!window.XLSX) return 'libreria Excel assente'; const x = o.buildXlsx(md, window.XLSX); const wb = x && x.SheetNames ? x : window.XLSX.read(await new Response(x).arrayBuffer()); const r = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 }); return r.length > 3 || 'Excel con ' + r.length + ' righe'; }
     if (!window.JSZip) return 'libreria Word assente';
     const d = await o.buildDocx(md, window.JSZip), z = await window.JSZip.loadAsync(d.generateAsync ? await d.generateAsync({ type: 'arraybuffer' }) : await new Response(d).arrayBuffer()), x = await z.file('word/document.xml').async('string');
