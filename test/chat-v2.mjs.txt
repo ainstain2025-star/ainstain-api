@@ -39,4 +39,10 @@ await c('notizia a memoria scartata',['Notizie di oggi su Cuba'],[T('A memoria: 
 await c('Papa a memoria scartato',['Chi è il Papa attuale?'],[T('Francesco.')+Z('stop'),T('Leone XIV.')+Z('stop')],(o,v)=>/Leone/.test(o)&&!/Francesco/.test(o)&&v.v2.giri===1);
 await c('conto senza strumento',['Calcola il 20% di 50'],[T('Fa 10.')+Z('stop')],o=>/Fa 10/.test(o));
 await c('tutti finiti tranne Cloudflare',['ciao'],[429,429,429,T('Ciao!')+Z('stop')],o=>/Ciao/.test(o));
+await c('prezzo del telefono',['Parlami del telefono'],[T('Il prezzo finale del telefono è 212,49 euro. Altro.')+Z('stop')],o=>/212,49/.test(o));
+await c('contatti di esempio',['Preparami un foglio Excel con 2 contatti di esempio'],[T('| Nome | Tel |\n|---|---|\n| Anna | 333 1234567 |\n| Ugo | 081 8721234 |\n')+Z('stop')],o=>/1234567/.test(o)&&/8721234/.test(o));
+await c('ora dal codice',['Che ore sono?'],[],o=>/Sono le|È l'/.test(o)&&!viste.length);
+await c('domani dal codice',['Che giorno è domani?'],[],o=>/^Domani è/.test(o)&&!viste.length);
+await c('inglese',['Why is the sky blue?'],[T('Because of scattering.')+Z('stop')],o=>/scattering/.test(o)&&/scrive in inglese/.test(viste[0].sys));
+await c('calendario',['ciao, che faccio domani?'],[T('Riposa.')+Z('stop')],o=>/CALENDARIO/.test(viste[0].sys)&&!/scrive in/.test(viste[0].sys));
 process.exit(0)

@@ -6,7 +6,8 @@ import { ciclo, REGOLE } from './_lib/ciclo.js';
 import { textOf } from './_lib/careGuard.js';
 import { drugFixedReply } from './_lib/drugGuard.js';
 import { offersBlock } from './_lib/shopGuard.js';
-import { cleanPhones } from './_lib/phoneGuard.js';
+import { cleanPhones, cleanInviti } from './_lib/phoneGuard.js';
+import { dateReply, calendario, linguaNota } from './_lib/dateGuard.js';
 import { itExpr, kwWeb } from './_lib/factsGuard.js';
 import { newsFilter, isNewsQuestion, isRumor, RUMOR_NOTE } from './_lib/newsGuard.js';
 
@@ -74,16 +75,18 @@ export default async function handler(req) {
     // ── 5a. CONTROLLI PRIMA ── dose per un adulto: testo del foglietto, nessun modello
     const fisso = drugFixedReply(messages, C.chatCrisis(messages));
     if (fisso) { emetti(fisso); send({ type: 'done', v2: { fisso: 'farmaci', ms: Date.now() - t0 } }); return; }
+    const quando = pericolo ? null : dateReply(ultimo); // data e ora: le calcola il codice
+    if (quando) { emetti(quando); send({ type: 'done', v2: { fisso: 'data', ms: Date.now() - t0 } }); return; }
     // ── 2. CONTESTO ──
     const ora = new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const persona = tutti.filter(m => m.role === 'system').map(m => textOf(m.content)).join('\n\n').slice(0, 6000) || 'Sei AInstAIn, un assistente AI italiano: gentile, chiaro, concreto.';
-    const sistema = persona + '\n\n' + REGOLE + '\n\nAdesso in Italia: ' + ora + '.' + C.helpNote(null, messages, ultimo) + (isRumor(ultimo) ? RUMOR_NOTE : '') + (C.INJ_RE.test(ultimo.replace(/\b(?:scrivi|scrivimi|crea|creami|prepara|fammi|migliora|correggi)\b[^.?!\n]{0,30}\b(?:prompt di sistema|system prompt)\b/i, ' ')) ? C.INJ_NOTE : '');
+    const sistema = persona + '\n\n' + REGOLE + '\n\nAdesso in Italia: ' + ora + '.' + calendario() + C.helpNote(null, messages, ultimo) + (isRumor(ultimo) ? RUMOR_NOTE : '') + (C.INJ_RE.test(ultimo.replace(/\b(?:scrivi|scrivimi|crea|creami|prepara|fammi|migliora|correggi)\b[^.?!\n]{0,30}\b(?:prompt di sistema|system prompt)\b/i, ' ')) ? C.INJ_NOTE : '') + linguaNota(messages.filter(m => m.role === 'user').map(m => textOf(m.content)));
     // ── 5b. CONTROLLI MENTRE SCRIVE ── farmaci: tutta la risposta trattenuta; pericolo: frase per frase; notizie gravi: solo se nelle fonti
     let fonti = '', nf = null, notizie = '';
     // ogni frase, fuori dal codice, passa dal controllo dei numeri di telefono; le chiamate agli strumenti scritte per sbaglio nel testo si tolgono
     const noti = () => C.HELP_NUMBERS_LINE + ' 02 66101029 ' + fonti + ' ' + messages.map(m => textOf(m.content)).join(' ');
     let coda = '', codice = false;
-    const pulisci = f => { if (/```/.test(f)) { if ((f.match(/```/g) || []).length % 2) codice = !codice; return f; } if (codice) return /^\s*"(?:espressione|ricerca|luogo|prodotto|indirizzo)"\s*:/.test(f) ? '' : f; if (/\b(?:al tool|chiamata allo strumento)\b|^\s*\{\s*"(?:espressione|ricerca|luogo|prodotto|indirizzo)"/i.test(f)) return ''; return cleanPhones(f, noti(), pericolo); };
+    const pulisci = f => { if (/```/.test(f)) { if ((f.match(/```/g) || []).length % 2) codice = !codice; return f; } if (codice) return /^\s*"(?:espressione|ricerca|luogo|prodotto|indirizzo)"\s*:/.test(f) ? '' : f; if (/\b(?:al tool|chiamata allo strumento)\b|^\s*\{\s*"(?:espressione|ricerca|luogo|prodotto|indirizzo)"/i.test(f)) return ''; return pericolo ? cleanPhones(f, noti()) : cleanInviti(f, noti()); }; // fuori dal pericolo il filtro severo cancellava prezzi, articoli di legge e contatti di esempio (Basic test 2/1/2027)
     const filtro = t => { coda += t; let m; while ((m = coda.match(/^[\s\S]*?(?:[.!?](?=\s)|\n)/))) { coda = coda.slice(m[0].length); versa(pulisci(m[0])); } };
     const chiudi = () => { const c = coda; coda = ''; if (c) versa(pulisci(c)); };
     const versa = t => { if (!t) return; if (fonti) { if (!nf) nf = newsFilter(fonti, new Date(), emetti); nf.push(t); } else emetti(t); };
