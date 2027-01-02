@@ -13,6 +13,12 @@ const sembraTel = (m, frase, severo) => {
   if (MIGLIAIA.test(t) && !/^(?:800|803|840|848|892|899)\./.test(t)) return TEL.test(frase) && /^3\d/.test(t) && n.length === 10;
   return severo || TEL.test(frase) || /^(?:\+|00)/.test(t) || (/^(?:0\d|3\d|80[03]|84[08]|89[29])/.test(n) && n.length >= 8 && n.length <= 11 && /[\s\-\/]/.test(t));
 };
+// Fuori dal pericolo: si toglie solo l'invito esplicito a chiamare un numero che nessuna fonte ha dato. Prezzi, articoli, tabelle ed esempi restano (Basic test 2/1/2027).
+const INVITO = /(?:^|[^a-zà-ÿ])(?:chiama(?:re|te|li|lo)?|telefona(?:re|te)?|inoltra(?:re|lo|te)?|contatta(?:re|te|li|lo)?|numero verde|segnala(?:re|lo|te)?)(?![a-zà-ÿ])[^.!?\n|]{0,40}?((?:\+39[\s.]?|0039[\s.]?)?(?:0\d|3\d{2}|80[03]|84[08]|89[29])(?:[\s.\-\/]?\d){5,9})(?![\s.\-\/]?\d|[.,]\d)/i;
+export function cleanInviti(text, allowed) {
+  const t = String(text || ''), noti = solo(allowed);
+  return t.split(/(?<=[.!?])(?=\s+[A-ZÀ-Ú*«"])|(?=\n)/).filter(f => { const m = !/^\s*\|/.test(f) && f.replace(/https?:\/\/\S+/g, ' ').match(INVITO); return !m || noti.includes(solo(m[1])); }).join('');
+}
 export function cleanPhones(text, allowed, severo = true) {
   const ok = new Set([...(String(allowed).match(LUNGHI) || []), ...(String(allowed).match(/\d{3,5}/g) || [])].map(solo).concat(['112', '113', '115', '118', '117', '114', '1522', '19696', '116117', '116000', '988', '911', '999']));
   let tolti = 0;
