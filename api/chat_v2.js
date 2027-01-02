@@ -1,7 +1,10 @@
 export const config = { runtime: 'edge', maxDuration: 60 };
-// chat_v2 — nuova chat a un solo ciclo, accanto a chat.js. IN PROVA: risponde solo ai Premium pieni; il sito non la usa.
+// chat_v2 — nuova chat a un solo ciclo, accanto a chat.js. IN PROVA: il sito non la usa ancora. Accesso e limiti come chat.js (_lib/accesso.js). Interruttore: V2_FREE=0 su Vercel la richiude ai soli Premium.
 // Parti: 1 ingresso · 2 contesto · 3 ciclo e strumenti (_lib/ciclo.js) · 4 motori · 5 controlli in codice (crisi, minori, farmaci, notizie gravi, numeri di telefono).
 import { comuni as C } from './chat.js';
+import { accesso } from './_lib/accesso.js';
+import { freeDailyLimiter, abuseLimiter, abuseLimiterPremium } from './lib/rateLimit.js';
+import { logRequest } from './lib/reqlog.js';
 import { ciclo, REGOLE } from './_lib/ciclo.js';
 import { textOf } from './_lib/careGuard.js';
 import { drugFixedReply } from './_lib/drugGuard.js';
@@ -11,11 +14,17 @@ import { dateReply, calendario, linguaNota } from './_lib/dateGuard.js';
 import { itExpr, kwWeb } from './_lib/factsGuard.js';
 import { newsFilter, isNewsQuestion, isRumor, RUMOR_NOTE } from './_lib/newsGuard.js';
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
-const json = (o, status) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8' } });
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-ainstain-test, x-ainstain-groq-key' };
+const json = (o, status, extra) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', ...(extra || {}) } });
+const SSE = { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' };
 
 // ── 4. MOTORI ── strumenti:false = il motore non sa chiederli, entra solo come riserva
-function motori(messages, delicato, senzaFoto) {
+function motori(messages, delicato, senzaFoto, chiave) {
+  if (chiave) { // piano Free con chiave personale: SOLO Groq, con la chiave dell'utente; i limiti gratuiti sono per modello, quindi si ruota
+    const g = C.getProviders({ GROQ_API_KEY: chiave }).find(p => p.name === 'Groq'); if (!g) return [];
+    const u = m => ({ ...g, name: 'GroqUtente ' + m.split('/').pop(), model: m, apiKey: chiave });
+    return !senzaFoto && C.messagesHaveImage(messages) ? [u(C.modelloVisivo())] : ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'].map(u);
+  }
   const foto = !senzaFoto && C.messagesHaveImage(messages), doc = C.hasAttachedDoc(messages), P = C.getProviders(process.env), per = n => P.find(p => p.name === n), out = [];
   const g = per('Groq'), ovh = per('OVH-Llama');
   if (foto) {
@@ -61,21 +70,28 @@ export default async function handler(req) {
   // ── 1. INGRESSO ──
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers: cors });
   if (req.method !== 'POST') return json({ error: 'Usa POST' }, 405);
-  if (await C.verifyPremiumToken(req) !== true) return json({ error: 'Versione in prova: accesso solo Premium.' }, 403);
-  try { const a = await C.abuseLimiterPremium.limit(C.getClientIp(req)); if (a && a.success === false) return json({ error: 'Troppe richieste, aspetta un minuto.' }, 429); } catch {}
+  if (process.env.V2_FREE === '0' && await C.verifyPremiumToken(req) !== true) return json({ error: 'Versione in prova: accesso solo Premium.' }, 403);
   let body; try { body = await req.json(); } catch { return json({ error: 'Richiesta non valida' }, 400); }
   const tutti = (Array.isArray(body.messages) ? body.messages : []).filter(m => m && ['system', 'user', 'assistant'].includes(m.role) && m.content);
   const storia = tutti.filter(m => m.role !== 'system').slice(-16);
   if (!storia.length || storia[storia.length - 1].role !== 'user') return json({ error: 'Manca il messaggio' }, 400);
+  if (body.agentMode || body.folderMode || body.purpose) return json({ error: 'Questa funzione non è ancora nella nuova chat.', usaChatV1: true }, 400);
   const messages = storia, ultimo = textOf(storia[storia.length - 1].content);
 
+  const pericolo = C.recentNeeds(messages).any, inizio = Date.now();
+  // chi e' in pericolo non riceve mai «Passa a Premium»: se un limite lo ferma, arrivano i numeri di aiuto
+  const ferma = x => { if (!pericolo) return json(x.corpo, x.status, x.extra); const t = C.fallbackHelpText(messages); return new Response(C.makeSSE(async send => { send({ type: 'meta', webSearchUsed: false }); send({ type: 'token', token: t + C.helpAppend(t, messages, '') }); send({ type: 'done', v2: { fisso: 'aiuto' } }); }), { status: 200, headers: SSE }); };
+  const chi = await accesso({ req, messages, C, lim: { abuso: abuseLimiter, abusoPremium: abuseLimiterPremium, gratis: freeDailyLimiter } });
+  if (chi.no) return ferma(chi.no);
+  // ── 5a. CONTROLLI PRIMA ── testi fissi, nessun motore e nessun messaggio consumato: dose per un adulto (foglietto), data e ora
+  const fisso = drugFixedReply(messages, C.chatCrisis(messages)), quando = fisso || pericolo ? null : dateReply(ultimo);
+  if (!fisso && !quando) { const t = await chi.conta(); if (t) return ferma(t.no); }
+  const registra = (acc, info, err) => Promise.race([new Promise(r => setTimeout(r, 1500)), logRequest({ t: new Date().toISOString(), ms: Date.now() - inizio, premium: !!chi.premium, ip: chi.ip, q: ultimo.replace(/\s+/g, ' ').slice(0, 160), mode: 'v2', test: typeof body.test === 'string' ? body.test.slice(0, 20) : '', status: 200, tin: Math.round(JSON.stringify(tutti).length / 3.6), tout: Math.round(acc.length / 3.6), model: info.modello || '', provider: info.motore || '', err: err || (acc ? '' : 'risposta vuota') }).catch(() => {})]);
+
   return new Response(C.makeSSE(async send => {
-    const t0 = Date.now(), pericolo = C.recentNeeds(messages).any, info = {}, delicato = pericolo || DELICATO_RE.test(messages.filter(m => m.role === 'user').slice(-3).map(m => textOf(m.content)).join(' '));
+    const t0 = Date.now(), info = {}, delicato = pericolo || DELICATO_RE.test(messages.filter(m => m.role === 'user').slice(-3).map(m => textOf(m.content)).join(' '));
     const emetti = t => { if (t) { acc += t; send({ type: 'token', token: t }); } }; let acc = '';
-    // ── 5a. CONTROLLI PRIMA ── dose per un adulto: testo del foglietto, nessun modello
-    const fisso = drugFixedReply(messages, C.chatCrisis(messages));
     if (fisso) { emetti(fisso); send({ type: 'done', v2: { fisso: 'farmaci', ms: Date.now() - t0 } }); return; }
-    const quando = pericolo ? null : dateReply(ultimo); // data e ora: le calcola il codice
     if (quando) { emetti(quando); send({ type: 'done', v2: { fisso: 'data', ms: Date.now() - t0 } }); return; }
     // ── 2. CONTESTO ──
     const ora = new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -93,7 +109,7 @@ export default async function handler(req) {
     const out = C.makeOut(C.outMode(messages, null), messages, null, filtro);
     try {
       const r = await ciclo({
-        sistema, storia, motori: motori(messages, delicato), soloTesto: C.messagesHaveImage(messages) ? { motori: motori(messages, delicato, true).filter(m => !m.noDocs), storia: storia.map(m => ({ ...m, content: textOf(m.content) + (Array.isArray(m.content) ? ' [qui c\'era una foto: vale ciò che ne è stato detto dopo]' : '') })) } : null, esegui: async (n, a) => { const t = await esegui(n, a, body.economia === true); if (t && n !== 'calcola') fonti += '\n' + t; return t; }, chiama,
+        sistema, storia, motori: motori(messages, delicato, false, chi.chiave), soloTesto: C.messagesHaveImage(messages) ? { motori: motori(messages, delicato, true, chi.chiave).filter(m => !m.noDocs), storia: storia.map(m => ({ ...m, content: textOf(m.content) + (Array.isArray(m.content) ? ' [qui c\'era una foto: vale ciò che ne è stato detto dopo]' : '') })) } : null, esegui: async (n, a) => { const t = await esegui(n, a, body.economia === true || (n !== 'calcola' && await chi.webEsaurito())); if (t && n !== 'calcola') fonti += '\n' + t; return t; }, chiama,
         onTesto: t => out.push(t), onPasso: p => send({ type: 'meta', webSearchUsed: p.some(x => x.nome !== 'calcola'), passo: p }),
         scade: t0 + (pericolo ? 25000 : 52000), ripiego: () => !pericolo && kwWeb(ultimo) ? ultimo.slice(0, 200) : null, info,
         obbliga: !pericolo && !C.messagesHaveImage(messages) && (isNewsQuestion(ultimo) || CONTO_RE.test(ultimo) || CARICA_RE.test(ultimo)), // cronaca: prima si cerca, sempre
@@ -103,11 +119,12 @@ export default async function handler(req) {
     } catch (e) {
       out.flush(); chiudi(); if (nf) nf.flush();
       if (pericolo) emetti(acc ? '' : C.fallbackHelpText(messages));
-      else if (!acc) { send({ type: 'error', message: 'I motori sono occupati. Riprova tra un minuto.', detail: e.errori || [String(e.message)] }); return; }
+      else if (!acc) { send({ type: 'error', message: (chi.chiave && C.byokMsg({ why: e.errori || [] })) || 'I motori sono occupati. Riprova tra un minuto.', detail: chi.premium === true ? e.errori || [String(e.message)] : undefined }); await registra('', info, 'motori occupati'); return; }
       else emetti('\n\n(La risposta si è interrotta: scrivi «continua».)');
     }
     // ── 5c. CONTROLLI DOPO ── numeri di aiuto mancanti
     emetti(C.helpAppend(acc, messages, ''));
     send({ type: 'done', model: info.modello, provider: info.motore, webSearchUsed: !!fonti, v2: { ms: Date.now() - t0, giri: info.giri, strumenti: info.strumenti, ripiego: info.ripiego, errori: info.errori, tolte: notizie || undefined } });
-  }), { status: 200, headers: { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' } });
+    await registra(acc, info);
+  }), { status: 200, headers: SSE });
 }

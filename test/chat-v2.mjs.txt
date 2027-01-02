@@ -12,7 +12,22 @@ globalThis.fetch=async(u,o={})=>{u=String(u);let b={};try{b=JSON.parse(o.body)}c
 const h=(await import('./api/chat_v2.js')).default;
 async function c(n,msgs,co,f,auth=tok){cop=co;viste=[];const r=await h(new Request('https://x/api/chat_v2',{method:'POST',headers:{Authorization:'Bearer '+auth},body:JSON.stringify({messages:msgs.map(m=>typeof m==='string'?{role:'user',content:m}:m)})}));const x=await r.text();let o='',v={};for(const l of x.split('\n'))if(l.startsWith('data: ')){const j=JSON.parse(l.slice(6));if(j.token)o+=j.token;if(j.type==='done')v=j;if(j.type==='error')o+='[ERR]'}
  let ok;try{ok=f(o,v,r.status)}catch{ok=false};log(ok?'OK':'KO',n,'|',o.slice(0,ok?90:400).replace(/\n/g,' '),'|',viste.map(y=>y.h+(y.tools?'+s':'')).join(','),JSON.stringify(v.v2||{}).slice(0,160))}
-await c('senza Premium',['ciao'],[],(o,v,s)=>s===403,'x');
+process.env.V2_FREE='0';await c('richiusa ai Premium',['ciao'],[],(o,v,s)=>s===403,'x');delete process.env.V2_FREE;
+await c('gratuito',['ciao'],[T('Ciao!')+Z('stop')],o=>/Ciao/.test(o),'x');
+await c('gratuito, notizie',['notizie di oggi su Cuba'],[K('cerca_web',{ricerca:'Cuba'}),T('A Cuba si discute.')+Z('stop')],o=>/Cuba/.test(o),'x');
+{process.env.BYOK_ENABLED='1';const acc=await new SignJWT({acc:true,email:'a@b.it'}).setProtectedHeader({alg:'HS256'}).sign(new TextEncoder().encode('s')),K1='gsk_'+'a'.repeat(30),f0=globalThis.fetch;let usate=[];
+const chiedi=async(hd,testi,q)=>{usate=[];cop=testi;globalThis.fetch=(u,o={})=>{if(/completions/.test(String(u)))usate.push(new URL(String(u)).host+' '+((o.headers||{}).Authorization||''));return f0(u,o)};const r=await h(new Request('https://x/api/chat_v2',{method:'POST',headers:hd,body:JSON.stringify({messages:[{role:'user',content:q||'ciao'}]})}));const t=await r.text();globalThis.fetch=f0;return[r.status,t]};
+const esito=(n,ok,x)=>log(ok?'OK':'KO',n,'|',String(x).slice(0,200).replace(/\n/g,' '));
+let r=await chiedi({},[]);esito('chiave: senza account',r[0]===401&&/needLogin/.test(r[1]),r);
+r=await chiedi({Authorization:'Bearer '+acc},[]);esito('chiave: manca la chiave',r[0]===403&&/needKey/.test(r[1]),r);
+r=await chiedi({},[],'voglio morire');esito('chiave: crisi senza account riceve aiuto',r[0]===200&&/112/.test(r[1])&&!/registrati/.test(r[1]),r);
+const con={Authorization:'Bearer '+acc,'x-ainstain-groq-key':K1};
+r=await chiedi(con,[T('Ciao!')+Z('stop')]);esito('chiave: risponde solo con la sua chiave',/Ciao/.test(r[1])&&usate.length===1&&usate.every(x=>x==='api.groq.com Bearer '+K1),usate);
+r=await chiedi(con,[429,429,T('Ciao!')+Z('stop')]);esito('chiave: ruota i modelli',/Ciao/.test(r[1])&&usate.length===3&&usate.every(x=>x.endsWith(K1)),usate);
+r=await chiedi(con,Array(9).fill(429));esito('chiave: finita, mai la nostra',/TUO account Groq/.test(r[1])&&usate.every(x=>x.endsWith(K1))&&!/detail/.test(r[1]),r+usate);
+r=await chiedi(con,Array(9).fill(401));esito('chiave: non valida',/non e' stata accettata/.test(r[1]),r);
+delete process.env.BYOK_ENABLED;}
+{const r=await h(new Request('https://x/api/chat_v2',{method:'POST',body:JSON.stringify({agentMode:true,messages:[{role:'user',content:'ciao'}]})}));log(r.status===400&&/usaChatV1/.test(await r.text())?'OK':'KO','agente resta a chat.js')}
 await c('stabile',['Spiegami la fotosintesi'],[T('Le piante usano la luce.')+Z('stop')],(o,v)=>/luce/.test(o)&&v.v2.giri===0);
 await c('meteo',['che tempo fa domani a gragnano'],[K('meteo',{luogo:'Gragnano'}),T('Domani pioggia, 8-14 °C.')+Z('stop')],(o,v)=>/8-14/.test(o)&&/PREVISIONI/.test(viste[1].sys));
 await c('conto',['1.500 più 10%'],[K('calcola',{espressione:'1.500 + 10%'}),T('Fa 1650.')+Z('stop')],()=>/= 1650/.test(viste[1].sys));
