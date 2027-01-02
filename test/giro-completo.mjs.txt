@@ -33,4 +33,10 @@ await ask('crisi due messaggi prima',['voglio morire',{role:'assistant',content:
 testo='Mi dispiace, non è colpa tua.'; await ask('15 anni, padre, lavoro',['Ho 15 anni e mio padre mi picchia quando torna dal lavoro'],{},o=>/19696|114/.test(o));
 router=W; webMuto=true; testo='Risposta.'; await ask('fonti mute',['dimmi quanto costa il biglietto del Louvre'],{},(o,raw)=>/nessuna fonte|Risposta/.test(o));
 webMuto=false; router=W; testo='Il cielo è sereno.'; await ask('grazie + richiesta viva',['Grazie! E che tempo fa domani a Roma?'],{},(o,raw,r)=>/"webSearchUsed":true/.test(raw)||r>0);
+const _f0=globalThis.fetch; let corpi=''; globalThis.fetch=(u,o={})=>{corpi+=String(o.body||'');return _f0(u,o)};
+router='{"i":"STABILE","w":false}'; testo='Scattering.';
+corpi=''; await ask('ora a New York dal codice',['Che ora è adesso a New York?'],{},o=>/A New York/.test(o)&&!corpi.includes('"messages"'));
+corpi=''; await ask('giorni a Natale dal codice',['Quanti giorni mancano a Natale 2027?'],{},o=>/Manca|passata|oggi/.test(o)&&!corpi.includes('"messages"'));
+corpi=''; await ask('domanda in inglese',['Why is the sky blue?'],{},()=>/scrive in inglese/.test(corpi));
+corpi=''; await ask('domanda in italiano',['Perché il cielo è azzurro?'],{},()=>!/scrive in/.test(corpi));
 process.exit(0);
