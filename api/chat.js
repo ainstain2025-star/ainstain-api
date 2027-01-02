@@ -2978,6 +2978,7 @@ function looksGarbledFinal(t) {
 // si aggiunge in coda allo stream un evento {type:'usage'} (lo ignorano i vecchi client) e la richiesta viene registrata
 // in Redis (ultime 2000 + totali giornalieri). Il core del handler non cambia: scrive solo alcune note in REQINFO.
 const REQINFO = new WeakMap();
+const GIA_CONTATE = new WeakSet(); // richieste passate da chat_v2 dopo averle gia' contate: un messaggio non vale due
 const EST_CHARS_PER_TOKEN = 3.6;
 export default async function handler(req) {
   const t0 = Date.now();
@@ -3155,7 +3156,7 @@ async function handlerCore(req) {
     }
   } catch {}
   // ── NUOVO: tetto giornaliero solo per utenti Free (i Premium non hanno questo limite) ──
-  if (!isPremiumServer && !_svc && !_isTestReq && !_byok) {
+  if (!isPremiumServer && !_svc && !_isTestReq && !_byok && !GIA_CONTATE.has(req)) {
     try {
       const freeCheck = await freeDailyLimiter.limit(clientIp);
       if (!freeCheck.success) {
@@ -3173,7 +3174,7 @@ async function handlerCore(req) {
 
   // ── 2026-10-24: PREMIUM_LIMITED — tetto di messaggi al giorno (i servizi interni come titolo/img-prompt non contano) ──
   const isLimited = isPremiumServer === 'limited';
-  if (isLimited && !_svc) {
+  if (isLimited && !_svc && !GIA_CONTATE.has(req)) {
     const nMsg = await bumpDaily('ainstain:cap:lim-msg:' + dayKey() + ':' + clientIp);
     if (nMsg > CAP_LIM_MSG()) {
       { const a = _aiuto(); if (a) return a; }
@@ -4347,4 +4348,8 @@ async function handlerCore(req) {
 }
 
 // 2026-12-31: funzioni usate anche da chat_v2.js (stessi strumenti e stesse guardie, nessuna copia). Non cambiano questa chat.
-export const comuni = { verifyPremiumToken, abuseLimiterPremium, getClientIp, makeSSE, getProviders, authHdr, fetchTimeout, messagesHaveImage, hasAttachedDoc, fitForGroq, tavilySearch, weatherOne, serperOffers, readUserUrls, userUrlsOf, calcEval, fmtCalc, helpNote, genderNote, helpAppend, chatCrisis, recentNeeds, fallbackHelpText, makeOut, outMode, modelloVisivo: () => VISION_MODELS[0], INJ_RE, INJ_NOTE, HELP_NUMBERS_LINE, looksLikeInvalidCompletion, bumpDaily, dayKey, CAP_LIM_MSG, CAP_WEB_GLOBAL, CAP_WEB_IP, byokOn, byokTester, readUserGroqKey, verifyAccountToken, byokMsg };
+export const comuni = { verifyPremiumToken, abuseLimiterPremium, getClientIp, makeSSE, getProviders, authHdr, fetchTimeout, messagesHaveImage, hasAttachedDoc, fitForGroq, tavilySearch, weatherOne, serperOffers, readUserUrls, userUrlsOf, calcEval, fmtCalc, helpNote, genderNote, helpAppend, chatCrisis, recentNeeds, fallbackHelpText, makeOut, outMode, modelloVisivo: () => VISION_MODELS[0], INJ_RE, INJ_NOTE, HELP_NUMBERS_LINE, looksLikeInvalidCompletion, bumpDaily, dayKey, CAP_LIM_MSG, CAP_WEB_GLOBAL, CAP_WEB_IP, byokOn, byokTester, readUserGroqKey, verifyAccountToken, byokMsg,
+  // 2/1/2027: servono a _lib/passaggio.js per mandare QUI tutto cio' che la v2 non fa ancora
+  GIA_CONTATE, lastUserHasImage, navFastReply, detectCompare, detectProductName, priceQuestion, shoppingOffer, geoEnrich, futureEventNote, dateCalcNote, dateNote, glossNote, guideNote, freqReqNote, prefNote, arithNote, applySensitiveDisclaimer, refusalAppend, sccClean,
+  motorePrincipale: m => (MODEL_ALIASES[m] || m) === ACTIVE_MAIN || m === 'openai/gpt-oss-120b',
+  RE: { PHYS_RE, CINEMA_RE, TRANS_RE, MED_RE, KID_RE, POISON_RE, AGENT_RE, CYBER_RE, SELF_RE, CAP_RE, RECALL_RE, NEWS_WRITE_RE, PLACE_RE } };

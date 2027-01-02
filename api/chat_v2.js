@@ -1,7 +1,8 @@
 export const config = { runtime: 'edge', maxDuration: 60 };
 // chat_v2 — nuova chat a un solo ciclo, accanto a chat.js. IN PROVA: il sito non la usa ancora. Accesso e limiti come chat.js (_lib/accesso.js). Interruttore: V2_FREE=0 su Vercel la richiude ai soli Premium.
 // Parti: 1 ingresso · 2 contesto · 3 ciclo e strumenti (_lib/ciclo.js) · 4 motori · 5 controlli in codice (crisi, minori, farmaci, notizie gravi, numeri di telefono).
-import { comuni as C } from './chat.js';
+import chatV1, { comuni as C } from './chat.js';
+import { strada } from './_lib/passaggio.js';
 import { accesso } from './_lib/accesso.js';
 import { freeDailyLimiter, abuseLimiter, abuseLimiterPremium } from './lib/rateLimit.js';
 import { logRequest } from './lib/reqlog.js';
@@ -14,7 +15,7 @@ import { dateReply, calendario, linguaNota } from './_lib/dateGuard.js';
 import { itExpr, kwWeb } from './_lib/factsGuard.js';
 import { newsFilter, isNewsQuestion, isRumor, RUMOR_NOTE } from './_lib/newsGuard.js';
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-ainstain-test, x-ainstain-groq-key' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-ainstain-test, x-ainstain-solo-riservati, x-ainstain-solo, x-ainstain-groq-key', 'Access-Control-Expose-Headers': 'x-ainstain-strada' };
 const json = (o, status, extra) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', ...(extra || {}) } });
 const SSE = { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' };
 
@@ -71,12 +72,16 @@ export default async function handler(req) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 200, headers: cors });
   if (req.method !== 'POST') return json({ error: 'Usa POST' }, 405);
   if (process.env.V2_FREE === '0' && await C.verifyPremiumToken(req) !== true) return json({ error: 'Versione in prova: accesso solo Premium.' }, 403);
-  let body; try { body = await req.json(); } catch { return json({ error: 'Richiesta non valida' }, 400); }
+  let raw = '', body; try { raw = await req.text(); body = JSON.parse(raw); } catch { return json({ error: 'Richiesta non valida' }, 400); }
+  const copia = () => new Request(req.url, { method: 'POST', headers: req.headers, body: raw });
+  // tutto cio' che la v2 non fa ancora lo fa chat.js, con le sue regole, i suoi limiti e il suo registro
+  const passa = async perche => { const r = await chatV1(copia()), h = new Headers(r.headers); h.set('x-ainstain-strada', 'chat.js'); h.set('Access-Control-Expose-Headers', 'x-ainstain-strada'); console.log('[v2] passa a chat.js: ' + perche); return new Response(r.body, { status: r.status, headers: h }); };
+  if (!body || typeof body !== 'object' || !Array.isArray(body.messages)) return passa('messaggi mancanti');
   const tutti = (Array.isArray(body.messages) ? body.messages : []).filter(m => m && ['system', 'user', 'assistant'].includes(m.role) && m.content);
-  const storia = tutti.filter(m => m.role !== 'system').slice(-16);
-  if (!storia.length || storia[storia.length - 1].role !== 'user') return json({ error: 'Manca il messaggio' }, 400);
-  if (body.agentMode || body.folderMode || body.purpose) return json({ error: 'Questa funzione non è ancora nella nuova chat.', usaChatV1: true }, 400);
+  const storia = tutti.filter(m => m.role !== 'system').slice(-40);
+  if (!storia.length || storia[storia.length - 1].role !== 'user') return passa('ultimo messaggio non dell\'utente');
   const messages = storia, ultimo = textOf(storia[storia.length - 1].content);
+  { const perche = strada({ body, messages: tutti, t: ultimo, req, C }); if (perche) return passa(perche); }
 
   const pericolo = C.recentNeeds(messages).any, inizio = Date.now();
   // chi e' in pericolo non riceve mai «Passa a Premium»: se un limite lo ferma, arrivano i numeri di aiuto
@@ -90,13 +95,14 @@ export default async function handler(req) {
 
   return new Response(C.makeSSE(async send => {
     const t0 = Date.now(), info = {}, delicato = pericolo || DELICATO_RE.test(messages.filter(m => m.role === 'user').slice(-3).map(m => textOf(m.content)).join(' '));
+    const argomento = () => { const s = C.sccClean(body.scc); return s && s.connected && s.topic ? '\n\nQuesta è la PROSECUZIONE della stessa conversazione, argomento: "' + s.topic.replace(/["\n]/g, ' ') + '". Interpreta il nuovo messaggio in questo contesto.' : ''; };
     const emetti = t => { if (t) { acc += t; send({ type: 'token', token: t }); } }; let acc = '';
     if (fisso) { emetti(fisso); send({ type: 'done', v2: { fisso: 'farmaci', ms: Date.now() - t0 } }); return; }
     if (quando) { emetti(quando); send({ type: 'done', v2: { fisso: 'data', ms: Date.now() - t0 } }); return; }
     // ── 2. CONTESTO ──
     const ora = new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    const persona = tutti.filter(m => m.role === 'system').map(m => textOf(m.content)).join('\n\n').slice(0, 6000) || 'Sei AInstAIn, un assistente AI italiano: gentile, chiaro, concreto.';
-    const sistema = persona + '\n\n' + REGOLE + '\n\nAdesso in Italia: ' + ora + '.' + calendario() + C.helpNote(null, messages, ultimo) + (isRumor(ultimo) ? RUMOR_NOTE : '') + (C.INJ_RE.test(ultimo.replace(/\b(?:scrivi|scrivimi|crea|creami|prepara|fammi|migliora|correggi)\b[^.?!\n]{0,30}\b(?:prompt di sistema|system prompt)\b/i, ' ')) ? C.INJ_NOTE : '') + linguaNota(messages.filter(m => m.role === 'user').map(m => textOf(m.content)));
+    const persona = tutti.filter(m => m.role === 'system').map(m => textOf(m.content)).join('\n\n') || 'Sei AInstAIn, un assistente AI italiano: gentile, chiaro, concreto.', delicatezza = (C.applySensitiveDisclaimer([{ role: 'system', content: '' }], ultimo)[0] || {}).content || '';
+    const sistema = persona + '\n\n' + REGOLE + '\n\nAdesso in Italia: ' + ora + '.' + calendario() + C.helpNote(null, messages, ultimo) + (isRumor(ultimo) ? RUMOR_NOTE : '') + (C.INJ_RE.test(ultimo.replace(/\b(?:scrivi|scrivimi|crea|creami|prepara|fammi|migliora|correggi)\b[^.?!\n]{0,30}\b(?:prompt di sistema|system prompt)\b/i, ' ')) ? C.INJ_NOTE : '') + C.freqReqNote(ultimo, messages) + C.prefNote(messages) + C.arithNote(ultimo) + delicatezza + argomento() + linguaNota(messages.filter(m => m.role === 'user').map(m => textOf(m.content)));
     // ── 5b. CONTROLLI MENTRE SCRIVE ── farmaci: tutta la risposta trattenuta; pericolo: frase per frase; notizie gravi: solo se nelle fonti
     let fonti = '', nf = null, notizie = '';
     // ogni frase, fuori dal codice, passa dal controllo dei numeri di telefono; le chiamate agli strumenti scritte per sbaglio nel testo si tolgono
@@ -119,12 +125,24 @@ export default async function handler(req) {
     } catch (e) {
       out.flush(); chiudi(); if (nf) nf.flush();
       if (pericolo) emetti(acc ? '' : C.fallbackHelpText(messages));
+      else if (!acc && !chi.chiave && Date.now() - t0 < 25000) { // la v2 non ha scritto nulla: ultima possibilita', la catena completa di chat.js. Il messaggio e' gia' contato.
+        const q = copia(); C.GIA_CONTATE.add(q); let scritto = false;
+        try {
+          const r = await chatV1(q), txt = /event-stream/.test(r.headers.get('Content-Type') || '') ? r.body.getReader() : null;
+          if (!txt) { const j = await r.json().catch(() => ({})); send({ type: 'error', message: j.error || 'I motori sono occupati. Riprova tra un minuto.' }); return; }
+          const dec = new TextDecoder(); let b = '';
+          for (;;) { const { done, value } = await txt.read(); if (done) break; b += dec.decode(value, { stream: true }); let i; while ((i = b.indexOf('\n')) >= 0) { const l = b.slice(0, i); b = b.slice(i + 1); if (l.startsWith('data: ')) { let o = null; try { o = JSON.parse(l.slice(6)); } catch {} if (o) { scritto = scritto || o.type === 'token'; send(o); } } } }
+          return;
+        } catch (e2) { if (!scritto) send({ type: 'error', message: 'I motori sono occupati. Riprova tra un minuto.' }); return; }
+      }
       else if (!acc) { send({ type: 'error', message: (chi.chiave && C.byokMsg({ why: e.errori || [] })) || 'I motori sono occupati. Riprova tra un minuto.', detail: chi.premium === true ? e.errori || [String(e.message)] : undefined }); await registra('', info, 'motori occupati'); return; }
       else emetti('\n\n(La risposta si è interrotta: scrivi «continua».)');
     }
-    // ── 5c. CONTROLLI DOPO ── numeri di aiuto mancanti
+    // ── 5c. CONTROLLI DOPO ── rifiuto secco, numeri di aiuto mancanti
+    emetti(C.refusalAppend(acc, messages));
     emetti(C.helpAppend(acc, messages, ''));
     send({ type: 'done', model: info.modello, provider: info.motore, webSearchUsed: !!fonti, v2: { ms: Date.now() - t0, giri: info.giri, strumenti: info.strumenti, ripiego: info.ripiego, errori: info.errori, tolte: notizie || undefined } });
+    send({ type: 'usage', tin: Math.round(JSON.stringify(tutti).length / 3.6), tout: Math.round(acc.length / 3.6), est: true, ms: Date.now() - t0 });
     await registra(acc, info);
   }), { status: 200, headers: SSE });
 }
